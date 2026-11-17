@@ -22,5 +22,28 @@ python3 -m venv .venv
 .venv/bin/python -m unittest discover -s tests
 ```
 
+Generate a synthetic example and open the report locally:
+
+```sh
+PYTHONPATH=src python3 -m indicator_lab.cli demo
+open reports/generated/index.html
+```
+
+Run on your own exports:
+
+```sh
+PYTHONPATH=src python3 -m indicator_lab.cli run \
+  --market data/raw/market.csv --observations data/raw/observations.csv \
+  --symbol AAPL --source trends --metric search_interest \
+  --test-start 2025-01-01
+```
+
+`market.csv` needs `symbol,close_at,close`. `observations.csv` needs
+`source,symbol,metric,observed_at,available_at,value`. Times must be ISO 8601
+with a UTC offset. `available_at` is when the value could first be used, not
+merely the date it describes. Prices should be adjusted for corporate actions
+before running a serious study. The initial engine handles one symbol and one
+source metric per run.
+
 See [the research plan](docs/research-plan.md) for methodology and upcoming work.
 

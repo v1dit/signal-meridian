@@ -1,9 +1,13 @@
 import tempfile
 import unittest
+import contextlib
+import io
+import json
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from indicator_lab.backtest import run_backtest
+from indicator_lab.cli import main
 from indicator_lab.io import load_market, load_observations
 from indicator_lab.metrics import summarize
 from indicator_lab.models import MarketBar, Observation, Signal
@@ -86,6 +90,20 @@ class BacktestTests(unittest.TestCase):
         self.assertEqual(summary["train"]["strategy"]["periods"], 1)
         self.assertEqual(summary["test"]["strategy"]["periods"], 1)
         self.assertEqual(summary["test"]["strategy"]["total_return"], 0)
+
+
+class EndToEndTests(unittest.TestCase):
+    def test_demo_produces_separate_test_metrics_and_offline_report(self):
+        with tempfile.TemporaryDirectory() as folder:
+            data = Path(folder) / "data"
+            output = Path(folder) / "report"
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["demo", "--data-dir", str(data), "--out", str(output)]), 0)
+            summary = json.loads((output / "summary.json").read_text())
+            self.assertTrue(summary["config"]["synthetic"])
+            self.assertGreater(summary["metrics"]["test"]["strategy"]["periods"], 0)
+            self.assertIn("SYNTHETIC DEMO", (output / "index.html").read_text())
+            self.assertTrue((output / "periods.csv").exists())
 
 
 if __name__ == "__main__":

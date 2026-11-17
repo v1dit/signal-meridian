@@ -1,0 +1,83 @@
+"""Command-line entry point for local research runs."""
+
+import argparse
+from datetime import date
+from pathlib import Path
+
+from .backtest import run_backtest
+from .demo import write_demo_data
+from .io import load_market, load_observations
+from .report import write_report
+from .signals import build_spike_signals
+
+
+def _positive_int(value: str) -> int:
+    number = int(value)
+    if number < 2:
+        raise argparse.ArgumentTypeError("must be at least 2")
+    return number
+
+
+def _nonnegative_float(value: str) -> float:
+    number = float(value)
+    if number < 0:
+        raise argparse.ArgumentTypeError("must be nonnegative")
+    return number
+
+
+def _add_research_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--symbol", default="DEMO")
+    parser.add_argument("--source", default="trends")
+    parser.add_argument("--metric", default="search_interest")
+    parser.add_argument("--history", type=_positive_int, default=20)
+    parser.add_argument("--max-age-days", type=int, default=7)
+    parser.add_argument("--threshold", type=float, default=1.0)
+    parser.add_argument("--cost-bps", type=_nonnegative_float, default=10.0)
+    parser.add_argument("--test-start", type=date.fromisoformat, default=date(2024, 7, 1))
+    parser.add_argument("--out", type=Path, default=Path("reports/generated"))
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="indicator-lab", description="Point-in-time signal research")
+    commands = parser.add_subparsers(dest="command", required=True)
+    demo = commands.add_parser("demo", help="generate synthetic data and run an example")
+    demo.add_argument("--data-dir", type=Path, default=Path("data/processed/demo"))
+    _add_research_options(demo)
+    run = commands.add_parser("run", help="run on supplied market and observation CSVs")
+    run.add_argument("--market", type=Path, required=True)
+    run.add_argument("--observations", type=Path, required=True)
+    _add_research_options(run)
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "demo":
+            market_path, observations_path = write_demo_data(args.data_dir)
+        else:
+            market_path, observations_path = args.market, args.observations
+        bars = load_market(market_path)
+        observations = load_observations(observations_path)
+        signals = build_spike_signals(
+            bars, observations, symbol=args.symbol, source=args.source,
+            metric=args.metric, history=args.history, max_age_days=args.max_age_days,
+        )
+        rows = run_backtest(
+            bars, signals, symbol=args.symbol, test_start=args.test_start,
+            threshold=args.threshold, cost_bps=args.cost_bps,
+        )
+        if not any(row.split == "train" for row in rows) or not any(row.split == "test" for row in rows):
+            raise ValueError("test-start must leave at least one train and one test period")
+        outputs = write_report(
+            rows, args.out, source=args.source, metric=args.metric,
+            test_start=args.test_start, threshold=args.threshold,
+            history=args.history, cost_bps=args.cost_bps,
+            synthetic=args.command == "demo",
+        )
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
+    for output in outputs:
+        print(output.resolve())
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+

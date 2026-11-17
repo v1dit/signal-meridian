@@ -1,0 +1,141 @@
+"""Portable JSON, CSV, and offline HTML research outputs."""
+
+import csv
+import json
+from dataclasses import asdict
+from datetime import date
+from html import escape
+from pathlib import Path
+
+from .metrics import equity_curve, summarize
+from .models import BacktestRow
+
+
+def _percent(value: float | int | None) -> str:
+    return "—" if value is None else f"{value * 100:+.2f}%"
+
+
+def _number(value: float | int | None) -> str:
+    return "—" if value is None else f"{value:.2f}"
+
+
+def write_report(
+    rows: list[BacktestRow],
+    directory: str | Path,
+    *,
+    source: str,
+    metric: str,
+    test_start: date,
+    threshold: float,
+    history: int,
+    cost_bps: float,
+    synthetic: bool = False,
+) -> tuple[Path, Path, Path]:
+    if not rows:
+        raise ValueError("cannot report an empty backtest")
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    summary = summarize(rows)
+    config = {"symbol": rows[0].symbol, "source": source, "metric": metric,
+              "test_start": test_start.isoformat(), "threshold": threshold,
+              "history": history, "cost_bps": cost_bps, "synthetic": synthetic,
+              "execution": "decision at close i; fill at close i+1; earn close i+1 to close i+2"}
+    json_path = directory / "summary.json"
+    csv_path = directory / "periods.csv"
+    html_path = directory / "index.html"
+    json_path.write_text(json.dumps({"config": config, "metrics": summary,
+                                    "periods": len(rows)}, indent=2) + "\n", encoding="utf-8")
+    with csv_path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(asdict(rows[0])))
+        writer.writeheader()
+        for row in rows:
+            writer.writerow(asdict(row))
+
+    strategy = equity_curve(rows, "net_return")
+    benchmark = equity_curve(rows, "benchmark_return")
+    # Both curves share a scale; individual normalization would distort the comparison.
+    low, high = min(strategy + benchmark), max(strategy + benchmark)
+    spread = max(high - low, 0.001)
+    def chart_path(points: list[float]) -> str:
+        return " ".join(
+            f"{'M' if index == 0 else 'L'} {index * 940 / max(len(points) - 1, 1):.1f} "
+            f"{270 - (value - low) / spread * 270:.1f}"
+            for index, value in enumerate(points)
+        )
+
+    test_strategy = summary["test"]["strategy"]
+    test_benchmark = summary["test"]["benchmark"]
+    sample_label = "SYNTHETIC DEMO · NOT INVESTMENT EVIDENCE" if synthetic else "IMPORTED DATA · VERIFY SOURCE PROVENANCE"
+    table_rows = []
+    for split in ("train", "test"):
+        for name in ("strategy", "benchmark"):
+            item = summary[split][name]
+            table_rows.append(
+                f"<tr><td>{split.title()}</td><td>{name.title()}</td>"
+                f"<td>{item['periods']}</td><td>{_percent(item['total_return'])}</td>"
+                f"<td>{_percent(item['annualized_volatility'])}</td>"
+                f"<td>{_number(item['sharpe'])}</td><td>{_percent(item['max_drawdown'])}</td></tr>"
+            )
+    recent_rows = "".join(
+        f"<tr><td>{row.executed_at.date()}</td><td>{row.split.title()}</td>"
+        f"<td>{row.position}</td><td>{row.score:+.2f}</td>"
+        f"<td>{_percent(row.net_return)}</td><td>{_percent(row.benchmark_return)}</td></tr>"
+        for row in rows[-12:]
+    )
+    html_path.write_text(f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Indicator Lab · Research Report</title>
+<style>
+:root {{ --paper:#f6f3ea; --ink:#172624; --muted:#6d7771; --line:#c8d0c7; --accent:#d44b32; --green:#0d746a; }}
+* {{ box-sizing:border-box }} body {{ margin:0;background:var(--paper);color:var(--ink);font-family:Georgia,'Times New Roman',serif }}
+.shell {{ max-width:1200px;margin:auto;padding:32px 42px 80px }}
+header {{ display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid var(--ink);padding-bottom:16px;gap:20px }}
+.brand {{ font:700 18px ui-monospace,SFMono-Regular,monospace;letter-spacing:-.06em }} .brand span {{ color:var(--accent) }}
+.stamp,.eyebrow,.label,th,nav,footer {{ font:600 11px ui-monospace,SFMono-Regular,monospace;letter-spacing:.09em;text-transform:uppercase }}
+.stamp {{ color:var(--muted);text-align:right }} .hero {{ display:grid;grid-template-columns:1.45fr .55fr;gap:50px;padding:67px 0 51px;align-items:end }}
+h1 {{ font-size:clamp(54px,8vw,106px);line-height:.88;letter-spacing:-.07em;margin:16px 0 25px;font-weight:500 }}
+.dek {{ font-size:19px;line-height:1.45;max-width:600px;margin:0;color:#40504b }}
+.issue {{ border-left:2px solid var(--accent);padding:8px 0 8px 20px }} .issue strong {{ display:block;font-size:24px;font-weight:500;margin:9px 0 }}
+.issue p {{ color:var(--muted);font-size:14px;line-height:1.45;margin:0 }}
+.rule {{ border-top:1px solid var(--ink) }} .section-head {{ display:flex;justify-content:space-between;align-items:baseline;gap:20px;margin:28px 0 20px }}
+h2 {{ font-size:27px;font-weight:500;letter-spacing:-.04em;margin:0 }} .eyebrow,.label {{ color:var(--muted) }}
+.kpis {{ display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--ink);border-bottom:1px solid var(--ink) }}
+.kpi {{ padding:22px 20px 25px 0;border-right:1px solid var(--line);margin-right:20px }} .kpi:last-child {{ border:0;margin:0 }}
+.kpi b {{ display:block;font-size:clamp(28px,3vw,44px);font-weight:500;letter-spacing:-.07em;margin-top:12px }}
+.kpi small {{ color:var(--muted);font:12px ui-monospace,SFMono-Regular,monospace }}
+.chart-wrap {{ background:#e9eee7;border:1px solid var(--line);padding:30px 28px 20px;margin-top:28px }}
+.chart-top {{ display:flex;justify-content:space-between;gap:20px;align-items:start }} .legend {{ display:flex;gap:18px;font:12px ui-monospace,SFMono-Regular,monospace }}
+.legend i {{ display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:6px;background:var(--accent) }} .legend .benchmark {{ background:var(--green) }}
+svg {{ display:block;width:100%;height:auto;overflow:visible;margin-top:30px }} .chart-caption {{ display:flex;justify-content:space-between;color:var(--muted);font:11px ui-monospace,SFMono-Regular,monospace;margin-top:8px }}
+.grid {{ display:grid;grid-template-columns:1.3fr .7fr;gap:45px;margin-top:55px }} .method {{ border-top:1px solid var(--ink);padding-top:22px }}
+.method ol {{ list-style:none;padding:0;margin:20px 0 0 }} .method li {{ display:grid;grid-template-columns:35px 1fr;gap:10px;padding:13px 0;border-bottom:1px solid var(--line);font-size:16px;line-height:1.35 }}
+.method li span {{ color:var(--accent);font:600 12px ui-monospace,SFMono-Regular,monospace;padding-top:4px }}
+.notes {{ background:var(--ink);color:var(--paper);padding:28px }} .notes h2 {{ color:var(--paper) }} .notes p {{ color:#c5d0c8;line-height:1.5;font-size:15px }}
+table {{ border-collapse:collapse;width:100%;font:13px ui-monospace,SFMono-Regular,monospace }} th,td {{ padding:13px 10px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap }} th:first-child,td:first-child {{ padding-left:0 }} th {{ color:var(--muted) }}
+.table-scroll {{ overflow:auto }} footer {{ display:flex;justify-content:space-between;gap:20px;color:var(--muted);border-top:2px solid var(--ink);margin-top:55px;padding-top:18px }}
+@media(max-width:800px) {{ .shell {{ padding:22px }} .hero,.grid {{ grid-template-columns:1fr;gap:25px }} .hero {{ padding:45px 0 }} .kpis {{ grid-template-columns:repeat(2,1fr) }} .kpi:nth-child(2) {{ border:0 }} .legend {{ flex-direction:column;gap:4px }} }}
+@media(max-width:500px) {{ .kpis {{ grid-template-columns:1fr 1fr }} .kpi {{ margin-right:8px;padding-right:8px }} .kpi b {{ font-size:27px }} .chart-wrap {{ padding:18px 13px }} footer {{ flex-direction:column }} }}
+</style></head><body><div class="shell">
+<header><div class="brand">INDICATOR<span> / </span>LAB</div><div class="stamp">RESEARCH NOTE 001<br>{escape(sample_label)}</div></header>
+<section class="hero"><div><div class="eyebrow">Alternative data / signal evaluation</div><h1>Attention<br>under test.</h1>
+<p class="dek">A point-in-time examination of {escape(source)} {escape(metric.replace('_', ' '))} for {escape(rows[0].symbol)}. Results are split before and after {test_start.isoformat()}, with delayed execution and explicit trading costs.</p></div>
+<aside class="issue"><div class="label">Research question</div><strong>Does attention survive the next close?</strong><p>Signal values are observed before a decision; a trade executes at the following close and earns the subsequent close-to-close return.</p></aside></section>
+<section class="rule"><div class="section-head"><h2>Out-of-sample readout</h2><div class="eyebrow">Test period only · {test_strategy['periods']} intervals</div></div>
+<div class="kpis"><div class="kpi"><span class="label">Strategy return</span><b>{_percent(test_strategy['total_return'])}</b><small>After costs</small></div>
+<div class="kpi"><span class="label">Benchmark return</span><b>{_percent(test_benchmark['total_return'])}</b><small>Same intervals</small></div>
+<div class="kpi"><span class="label">Strategy drawdown</span><b>{_percent(test_strategy['max_drawdown'])}</b><small>Peak to trough</small></div>
+<div class="kpi"><span class="label">Trade cost</span><b>{cost_bps:.0f} bp</b><small>Per position change</small></div></div></section>
+<section class="chart-wrap"><div class="chart-top"><div><div class="label">01 / Full-sample equity trajectory</div><h2>Strategy versus market</h2></div><div class="legend"><span><i></i>Signal strategy</span><span><i class="benchmark"></i>Buy and hold</span></div></div>
+<svg viewBox="-5 -5 950 280" role="img" aria-label="Cumulative equity for strategy and benchmark"><path d="M 0 270 H 940" stroke="#bcc8bd" stroke-width="1" fill="none"/><path d="{chart_path(benchmark)}" stroke="#0d746a" stroke-width="2.5" fill="none"/><path d="{chart_path(strategy)}" stroke="#d44b32" stroke-width="3.2" fill="none"/></svg>
+<div class="chart-caption"><span>{rows[0].executed_at.date()}</span><span>Starts at 1.00 · both curves use one scale</span><span>{rows[-1].period_end.date()}</span></div></section>
+<section class="grid"><div class="method"><div class="label">02 / Method</div><h2>One clock for every claim.</h2><ol>
+<li><span>01</span>Use only source records with an availability time at or before the market close.</li>
+<li><span>02</span>Score the latest value against {history} earlier values. The latest value never enters its own baseline.</li>
+<li><span>03</span>Enter at the next market close when the score reaches {threshold:.2f}; otherwise hold cash.</li>
+<li><span>04</span>Deduct {cost_bps:.0f} basis points for each position change and compare identical return windows.</li></ol></div>
+<aside class="notes"><div class="label">Interpretation</div><h2>Read the test first.</h2><p>Training results help diagnose the method. They do not establish predictive power. A useful result can be negative if the signal fails under realistic timing and costs.</p><p>{'This fixture is synthetic and has no real-world trading significance.' if synthetic else 'Check source licensing, corporate actions, market calendars, and data revisions before using this as research evidence.'}</p></aside></section>
+<section class="rule" style="margin-top:55px"><div class="section-head"><h2>Performance ledger</h2><div class="eyebrow">252 sessions / year for annualized statistics</div></div><div class="table-scroll"><table><thead><tr><th>Split</th><th>Series</th><th>Periods</th><th>Total return</th><th>Volatility</th><th>Sharpe</th><th>Max drawdown</th></tr></thead><tbody>{''.join(table_rows)}</tbody></table></div></section>
+<section class="rule" style="margin-top:55px"><div class="section-head"><h2>Recent periods</h2><div class="eyebrow">Last 12 executable intervals</div></div><div class="table-scroll"><table><thead><tr><th>Executed</th><th>Split</th><th>Position</th><th>Score</th><th>Net return</th><th>Benchmark</th></tr></thead><tbody>{recent_rows}</tbody></table></div></section>
+<footer><span>Indicator Lab · reproducible local report</span><span>Summary JSON and full period CSV accompany this page.</span></footer></div></body></html>""", encoding="utf-8")
+    return json_path, csv_path, html_path
+
