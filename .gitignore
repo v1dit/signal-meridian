@@ -10,4 +10,5 @@ data/raw/
 data/processed/
 reports/generated/
 output/playwright/
+.playwright-cli/
 
