@@ -1,0 +1,92 @@
+import tempfile
+import unittest
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+from indicator_lab.backtest import run_backtest
+from indicator_lab.io import load_market, load_observations
+from indicator_lab.metrics import summarize
+from indicator_lab.models import MarketBar, Observation, Signal
+from indicator_lab.signals import build_spike_signals
+
+
+BASE = datetime(2026, 1, 5, 21, tzinfo=timezone.utc)
+
+
+def bar(day: int, close: float) -> MarketBar:
+    return MarketBar("ABC", BASE + timedelta(days=day), close)
+
+
+def observation(day: int, value: float, lag_days: int = 0) -> Observation:
+    observed = BASE + timedelta(days=day, hours=-4)
+    return Observation("trends", "ABC", "interest", observed,
+                       observed + timedelta(days=lag_days), value)
+
+
+class CsvValidationTests(unittest.TestCase):
+    def test_rejects_naive_timestamps_and_duplicate_bars(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "market.csv"
+            path.write_text("symbol,close_at,close\nABC,2026-01-05T21:00:00,100\n")
+            with self.assertRaisesRegex(ValueError, "UTC offset"):
+                load_market(path)
+            path.write_text("symbol,close_at,close\nABC,2026-01-05T21:00:00Z,100\n"
+                            "ABC,2026-01-05T21:00:00+00:00,101\n")
+            with self.assertRaisesRegex(ValueError, "duplicate market bar"):
+                load_market(path)
+
+    def test_rejects_observation_that_precedes_publication(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "observations.csv"
+            path.write_text("source,symbol,metric,observed_at,available_at,value\n"
+                            "trends,ABC,interest,2026-01-06T00:00:00Z,2026-01-05T00:00:00Z,50\n")
+            with self.assertRaisesRegex(ValueError, "cannot precede"):
+                load_observations(path)
+
+
+class SignalTests(unittest.TestCase):
+    def test_late_observation_is_invisible_until_available(self):
+        bars = [bar(day, 100) for day in range(7)]
+        observations = [observation(0, 10), observation(1, 20),
+                        observation(2, 30, lag_days=3)]
+        signals = build_spike_signals(bars, observations, symbol="ABC",
+                                      source="trends", metric="interest", history=2)
+        self.assertEqual([signal.decision_at for signal in signals], [bars[5].close_at, bars[6].close_at])
+        self.assertTrue(all(signal.available_at <= signal.decision_at for signal in signals))
+
+    def test_signal_uses_prior_values_not_current_value_in_normalizer(self):
+        bars = [bar(day, 100) for day in range(4)]
+        observations = [observation(0, 10), observation(1, 20), observation(2, 100)]
+        signals = build_spike_signals(bars, observations, symbol="ABC",
+                                      source="trends", metric="interest", history=2)
+        self.assertEqual(signals[0].score, 17.0)
+
+
+class BacktestTests(unittest.TestCase):
+    def test_trade_uses_next_close_and_next_return(self):
+        bars = [bar(0, 100), bar(1, 110), bar(2, 121), bar(3, 100)]
+        item = observation(0, 80)
+        signal = Signal("ABC", bars[0].close_at, "trends", "interest",
+                        item.observed_at, item.available_at, 80, 2.0)
+        rows = run_backtest(bars, [signal], symbol="ABC", test_start=date(2026, 1, 6), cost_bps=10)
+        self.assertEqual(rows[0].executed_at, bars[1].close_at)
+        self.assertAlmostEqual(rows[0].benchmark_return, 0.1)
+        self.assertAlmostEqual(rows[0].net_return, 0.099)
+        self.assertEqual(rows[1].position, 0)
+        self.assertAlmostEqual(rows[1].trading_cost, 0.001)
+        self.assertEqual(rows[0].split, "test")
+
+    def test_summary_keeps_test_separate(self):
+        bars = [bar(0, 100), bar(1, 100), bar(2, 110), bar(3, 100)]
+        item = observation(0, 80)
+        signal = Signal("ABC", bars[0].close_at, "trends", "interest",
+                        item.observed_at, item.available_at, 80, 2.0)
+        rows = run_backtest(bars, [signal], symbol="ABC", test_start=date(2026, 1, 7), cost_bps=0)
+        summary = summarize(rows)
+        self.assertEqual(summary["train"]["strategy"]["periods"], 1)
+        self.assertEqual(summary["test"]["strategy"]["periods"], 1)
+        self.assertEqual(summary["test"]["strategy"]["total_return"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
