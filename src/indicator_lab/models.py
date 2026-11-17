@@ -1,0 +1,78 @@
+"""Validated records shared by the import, signal, and backtest stages."""
+
+from dataclasses import dataclass
+from datetime import datetime
+from math import isfinite
+
+
+def require_utc(value: datetime, field: str) -> None:
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError(f"{field} must include a UTC offset")
+
+
+@dataclass(frozen=True)
+class MarketBar:
+    symbol: str
+    close_at: datetime
+    close: float
+
+    def __post_init__(self) -> None:
+        if not self.symbol.strip():
+            raise ValueError("symbol must not be empty")
+        require_utc(self.close_at, "close_at")
+        if not isfinite(self.close) or self.close <= 0:
+            raise ValueError("close must be a finite positive number")
+
+
+@dataclass(frozen=True)
+class Observation:
+    source: str
+    symbol: str
+    metric: str
+    observed_at: datetime
+    available_at: datetime
+    value: float
+
+    def __post_init__(self) -> None:
+        if not all((self.source.strip(), self.symbol.strip(), self.metric.strip())):
+            raise ValueError("source, symbol, and metric must not be empty")
+        require_utc(self.observed_at, "observed_at")
+        require_utc(self.available_at, "available_at")
+        if self.available_at < self.observed_at:
+            raise ValueError("available_at cannot precede observed_at")
+        if not isfinite(self.value):
+            raise ValueError("value must be finite")
+
+
+@dataclass(frozen=True)
+class Signal:
+    symbol: str
+    decision_at: datetime
+    source: str
+    metric: str
+    observed_at: datetime
+    available_at: datetime
+    value: float
+    score: float
+
+    def __post_init__(self) -> None:
+        require_utc(self.decision_at, "decision_at")
+        require_utc(self.available_at, "available_at")
+        if self.available_at > self.decision_at:
+            raise ValueError("signal uses information unavailable at decision time")
+
+
+@dataclass(frozen=True)
+class BacktestRow:
+    symbol: str
+    decision_at: datetime
+    executed_at: datetime
+    period_end: datetime
+    score: float
+    position: int
+    gross_return: float
+    trading_cost: float
+    net_return: float
+    benchmark_return: float
+    split: str
+
