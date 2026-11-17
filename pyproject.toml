@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "indicator-lab"
+version = "0.1.0"
+description = "Point-in-time research tools for alternative-data trading signals"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+indicator-lab = "indicator_lab.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
