@@ -10,6 +10,7 @@ from .io import load_market, load_observations
 from .provenance import load_manifest
 from .report import write_report
 from .signals import build_spike_signals
+from .trends import convert_trends_export
 
 
 def _positive_int(value: str) -> int:
@@ -50,8 +51,29 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--manifest", type=Path, required=True,
                      help="JSON provenance manifest with exact CSV SHA-256 hashes")
     _add_research_options(run)
+    trends = commands.add_parser("trends-import", help="convert one captured Trends Explore CSV")
+    trends.add_argument("--input", type=Path, required=True)
+    trends.add_argument("--out", type=Path, required=True)
+    trends.add_argument("--symbol", required=True)
+    trends.add_argument("--captured-at", required=True,
+                        help="actual download time, ISO 8601 with UTC offset")
+    trends.add_argument("--source-timezone", required=True,
+                        help="IANA zone used to interpret export period labels")
+    trends.add_argument("--value-column", help="exact column name when export has multiple series")
+    trends.add_argument("--metric", default="search_interest")
     args = parser.parse_args(argv)
     try:
+        if args.command == "trends-import":
+            metadata = convert_trends_export(
+                args.input, args.out, symbol=args.symbol,
+                captured_at=args.captured_at, source_timezone=args.source_timezone,
+                value_column=args.value_column, metric=args.metric,
+            )
+            print(args.out.resolve())
+            print(args.out.with_suffix(".metadata.json").resolve())
+            print(f"Converted {metadata['completed_periods']} completed periods; "
+                  f"skipped {metadata['skipped_incomplete_periods']} incomplete periods")
+            return 0
         if args.command == "demo":
             market_path, observations_path = write_demo_data(args.data_dir)
         else:
