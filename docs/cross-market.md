@@ -28,11 +28,26 @@ PYTHONPATH=src python3 -m indicator_lab.cli compare \
   --out reports/generated/us-india
 ```
 
-The comparison verifies each source ledger's hash, checks matching research
-settings, and requires USD and INR as the respective report currencies. It
-selects complete out-of-sample return intervals inside the shared local-date
-window, then recomputes strategy and local benchmark metrics for each market.
-The output is `comparison.json` and an offline `index.html` dashboard.
+The comparison verifies each source period ledger's hash, checks matching
+research settings, and requires USD and INR as the respective report
+currencies. It selects complete out-of-sample return intervals inside the
+shared local-date window, then recomputes strategy and local benchmark metrics
+for each market. The output is `comparison.json` and an offline `index.html`
+dashboard.
+
+When both source reports contain a coverage ledger, the comparison verifies
+its SHA-256 digest, checks that every reported return interval matches its
+coverage row, and reports usable, warm-up, stale, and absent counts on the
+**selected return intervals**. This denominator can differ between exchanges
+and excludes decisions before a source report's first usable signal. Coverage
+status is tied to the UTC execution timestamp while the shared window uses
+each exchange's local session dates. A future `available_at` in a coverage
+row is rejected. The comparison records each source coverage digest.
+
+Two older reports without coverage still compare, but the dashboard marks
+coverage as not recorded. If only one report has coverage, rerun the other
+report before comparison. Counts describe available rows in the supplied
+captures, not completeness of either underlying platform.
 
 The two exchanges can have different numbers of sessions inside that window.
 Returns are measured in each market's local currency. There is no currency

@@ -64,7 +64,8 @@ company aliases and capture-aware availability.
 
 To compare the same fixed rule across US and Indian reports, use the
 [cross-market comparison workflow](docs/cross-market.md). It computes a shared
-out-of-sample window while preserving each exchange's own sessions and currency.
+out-of-sample window while preserving each exchange's own sessions and currency,
+and compares source coverage when both reports include it.
 
 For repeated past-only threshold selection, use the
 [walk-forward workflow](docs/walk-forward.md). The synthetic demo runs without

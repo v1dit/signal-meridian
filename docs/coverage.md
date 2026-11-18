@@ -36,3 +36,8 @@ or uneven coverage can be misleading even when the timing and arithmetic are
 correct. Review capture gaps, mapping, and source representativeness before
 interpreting imported-data returns. Synthetic coverage only verifies the
 pipeline's behavior.
+
+The [US–India comparison](cross-market.md) also shows source status on its
+shared, complete out-of-sample return intervals when both source reports have
+coverage ledgers. Its denominator is the matched-window period count, rather
+than every candidate decision in an ordinary report.
