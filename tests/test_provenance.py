@@ -108,6 +108,20 @@ class ProvenanceTests(unittest.TestCase):
         self.assertFalse(summary["config"]["synthetic"])
         self.assertIn("Example adjusted-price export", (self.output / "index.html").read_text())
 
+    def test_walk_forward_imported_path_uses_same_provenance_checks(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main([
+                "walk-forward", "--market", str(self.market),
+                "--observations", str(self.observations),
+                "--calendar", str(self.calendar), "--manifest", str(self.manifest_path),
+                "--symbol", "ABC", "--source", "trends", "--metric", "interest",
+                "--history", "2", "--initial-train-periods", "2",
+                "--test-periods-per-fold", "2", "--out", str(self.output),
+            ]), 0)
+        payload = json.loads((self.output / "walk-forward.json").read_text())
+        self.assertFalse(payload["synthetic"])
+        self.assertEqual(payload["provenance"], self.manifest)
+
 
 if __name__ == "__main__":
     unittest.main()

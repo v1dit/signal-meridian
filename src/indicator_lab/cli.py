@@ -14,12 +14,20 @@ from .reddit import convert_reddit_capture
 from .report import write_report
 from .signals import build_spike_signals
 from .trends import convert_trends_export
+from .walkforward import run_walk_forward, write_walk_forward
 
 
 def _positive_int(value: str) -> int:
     number = int(value)
     if number < 2:
         raise argparse.ArgumentTypeError("must be at least 2")
+    return number
+
+
+def _at_least_one_int(value: str) -> int:
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
     return number
 
 
@@ -40,6 +48,20 @@ def _add_research_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--cost-bps", type=_nonnegative_float, default=10.0)
     parser.add_argument("--test-start", type=date.fromisoformat, default=date(2024, 7, 1))
     parser.add_argument("--out", type=Path, default=Path("reports/generated"))
+
+
+def _add_walk_forward_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--symbol", default="DEMO")
+    parser.add_argument("--source", default="trends")
+    parser.add_argument("--metric", default="search_interest")
+    parser.add_argument("--history", type=_positive_int, default=20)
+    parser.add_argument("--max-age-days", type=int, default=7)
+    parser.add_argument("--cost-bps", type=_nonnegative_float, default=10.0)
+    parser.add_argument("--thresholds", default="0,0.5,1,1.5,2",
+                        help="comma-separated candidate thresholds fixed before testing")
+    parser.add_argument("--initial-train-periods", type=_positive_int, default=60)
+    parser.add_argument("--test-periods-per-fold", type=_at_least_one_int, default=20)
+    parser.add_argument("--out", type=Path, default=Path("reports/generated/walk-forward"))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -75,6 +97,15 @@ def main(argv: list[str] | None = None) -> int:
     compare.add_argument("--us", type=Path, required=True, help="US report directory")
     compare.add_argument("--india", type=Path, required=True, help="India report directory")
     compare.add_argument("--out", type=Path, required=True)
+    walk = commands.add_parser("walk-forward", help="past-only threshold selection on imported data")
+    walk.add_argument("--market", type=Path, required=True)
+    walk.add_argument("--observations", type=Path, required=True)
+    walk.add_argument("--calendar", type=Path, required=True)
+    walk.add_argument("--manifest", type=Path, required=True)
+    _add_walk_forward_options(walk)
+    walk_demo = commands.add_parser("walk-forward-demo", help="run walk-forward on synthetic data")
+    walk_demo.add_argument("--data-dir", type=Path, default=Path("data/processed/demo"))
+    _add_walk_forward_options(walk_demo)
     args = parser.parse_args(argv)
     try:
         if args.command == "trends-import":
@@ -97,6 +128,39 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "compare":
             for output in compare_reports(args.us, args.india, args.out):
+                print(output.resolve())
+            return 0
+        if args.command in {"walk-forward", "walk-forward-demo"}:
+            synthetic = args.command == "walk-forward-demo"
+            if synthetic:
+                market_path, observations_path = write_demo_data(args.data_dir)
+                provenance, session_dates = None, None
+            else:
+                market_path, observations_path = args.market, args.observations
+                provenance = load_manifest(args.manifest, market_path=market_path,
+                                           observations_path=observations_path,
+                                           calendar_path=args.calendar)
+            bars = load_market(market_path)
+            observations = load_observations(observations_path)
+            if not synthetic:
+                sessions = load_calendar(args.calendar,
+                                         exchange=provenance["calendar"]["exchange"],
+                                         timezone=provenance["calendar"]["timezone"])
+                session_dates = validate_market_calendar(bars, sessions, symbol=args.symbol)
+            signals = build_spike_signals(
+                bars, observations, symbol=args.symbol, source=args.source,
+                metric=args.metric, history=args.history, max_age_days=args.max_age_days,
+            )
+            thresholds = [float(value.strip()) for value in args.thresholds.split(",")]
+            result = run_walk_forward(
+                bars, signals, symbol=args.symbol, source=args.source, metric=args.metric,
+                history=args.history, max_age_days=args.max_age_days,
+                thresholds=thresholds, initial_train_periods=args.initial_train_periods,
+                test_periods_per_fold=args.test_periods_per_fold,
+                cost_bps=args.cost_bps, session_dates=session_dates,
+            )
+            for output in write_walk_forward(result, args.out, provenance=provenance,
+                                             synthetic=synthetic):
                 print(output.resolve())
             return 0
         if args.command == "demo":
