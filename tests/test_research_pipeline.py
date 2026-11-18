@@ -106,7 +106,13 @@ class EndToEndTests(unittest.TestCase):
             self.assertGreater(summary["metrics"]["test"]["strategy"]["periods"], 0)
             self.assertEqual(summary["metrics"]["test"]["momentum"]["periods"],
                              summary["metrics"]["test"]["strategy"]["periods"])
+            self.assertGreater(summary["coverage"]["summary"]["test"]["decisions"], 0)
+            self.assertEqual(summary["coverage"]["ledger_sha256"],
+                             sha256_file(output / "coverage.csv"))
+            self.assertGreater(summary["coverage"]["summary"]["all"]["decisions"],
+                               summary["periods"])
             self.assertIn("SYNTHETIC DEMO", (output / "index.html").read_text())
+            self.assertIn("Source coverage", (output / "index.html").read_text())
             self.assertTrue((output / "periods.csv").exists())
 
 

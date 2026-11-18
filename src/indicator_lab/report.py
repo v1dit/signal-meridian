@@ -35,13 +35,22 @@ def write_report(
     provenance: dict | None = None,
     momentum_returns: list[float] | None = None,
     momentum_lookback: int | None = None,
-) -> tuple[Path, Path, Path]:
+    coverage: dict | None = None,
+) -> tuple[Path, ...]:
     if not rows:
         raise ValueError("cannot report an empty backtest")
     if not synthetic and provenance is None:
         raise ValueError("imported-data reports require a provenance manifest")
     if momentum_returns is not None and (len(momentum_returns) != len(rows) or momentum_lookback is None):
         raise ValueError("momentum returns must align with all report periods and name a lookback")
+    if coverage is not None:
+        decisions = {item["decision_at"]: item for item in coverage["rows"]}
+        if len(decisions) != len(coverage["rows"]):
+            raise ValueError("coverage contains duplicate decisions")
+        if any((item := decisions.get(row.decision_at.isoformat())) is None
+               or item["executed_at"] != row.executed_at.isoformat()
+               or item["split"] != row.split for row in rows):
+            raise ValueError("coverage does not align with report periods")
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     summary = summarize(rows)
@@ -59,15 +68,24 @@ def write_report(
     json_path = directory / "summary.json"
     csv_path = directory / "periods.csv"
     html_path = directory / "index.html"
+    coverage_path = directory / "coverage.csv" if coverage is not None else None
     with csv_path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(asdict(rows[0])))
         writer.writeheader()
         for row in rows:
             writer.writerow(asdict(row))
-    json_path.write_text(json.dumps({"config": config, "provenance": provenance,
-                                    "metrics": summary, "periods": len(rows),
-                                    "periods_sha256": sha256_file(csv_path)},
-                                   indent=2) + "\n", encoding="utf-8")
+    payload = {"config": config, "provenance": provenance,
+               "metrics": summary, "periods": len(rows),
+               "periods_sha256": sha256_file(csv_path)}
+    if coverage is not None:
+        with coverage_path.open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=list(coverage["rows"][0]))
+            writer.writeheader()
+            writer.writerows(coverage["rows"])
+        payload["coverage"] = {"definition": coverage["definition"],
+                               "summary": coverage["summary"],
+                               "ledger_sha256": sha256_file(coverage_path)}
+    json_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
     strategy = equity_curve(rows, "net_return")
     benchmark = equity_curve(rows, "benchmark_return")
@@ -114,6 +132,29 @@ def write_report(
         f"<td>{_percent(row.net_return)}</td><td>{_percent(row.benchmark_return)}</td></tr>"
         for row in rows[-12:]
     )
+    coverage_section = ""
+    if coverage is not None:
+        coverage_rows = []
+        for split in ("train", "test"):
+            item = coverage["summary"][split]
+            counts = item["statuses"]
+            share = f"{item['usable_share']:.1%}" if item["usable_share"] is not None else "—"
+            coverage_rows.append(
+                f"<tr><td>{split.title()}</td><td>{item['decisions']}</td>"
+                f"<td>{counts['usable']}</td><td>{share}</td>"
+                f"<td>{counts['insufficient_history']}</td><td>{counts['stale']}</td>"
+                f"<td>{counts['no_observation']}</td></tr>"
+            )
+        coverage_section = (
+            '<section class="rule" style="margin-top:55px"><div class="section-head">'
+            '<h2>Source coverage</h2><div class="eyebrow">All executable decisions</div></div>'
+            '<div class="table-scroll"><table><thead><tr><th>Split</th><th>Decisions</th>'
+            '<th>Usable</th><th>Usable share</th><th>Warm-up</th><th>Stale</th>'
+            '<th>No observation</th></tr></thead><tbody>' + ''.join(coverage_rows) +
+            '</tbody></table></div><p class="coverage-note">Includes decisions before the first usable '
+            'signal. The return ledger starts at that signal; later unusable decisions hold cash. '
+            'See coverage.csv for decision times and latest available source timestamps.</p></section>'
+        )
     html_path.write_text(f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Indicator Lab · Research Report</title>
@@ -145,6 +186,7 @@ svg {{ display:block;width:100%;height:auto;overflow:visible;margin-top:30px }} 
 .notes {{ background:var(--ink);color:var(--paper);padding:28px }} .notes h2 {{ color:var(--paper) }} .notes p {{ color:#c5d0c8;line-height:1.5;font-size:15px }}
 table {{ border-collapse:collapse;width:100%;font:13px ui-monospace,SFMono-Regular,monospace }} th,td {{ padding:13px 10px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap }} th:first-child,td:first-child {{ padding-left:0 }} th {{ color:var(--muted) }}
 .table-scroll {{ overflow:auto }} footer {{ display:flex;justify-content:space-between;gap:20px;color:var(--muted);border-top:2px solid var(--ink);margin-top:55px;padding-top:18px }}
+.coverage-note {{ color:var(--muted);font-size:14px;line-height:1.5;max-width:800px;margin:15px 0 0 }}
 @media(max-width:800px) {{ .shell {{ padding:22px }} .hero,.grid {{ grid-template-columns:1fr;gap:25px }} .hero {{ padding:45px 0 }} .kpis {{ grid-template-columns:repeat(2,1fr) }} .kpi:nth-child(2) {{ border:0 }} .legend {{ flex-direction:column;gap:4px }} }}
 @media(max-width:500px) {{ .kpis {{ grid-template-columns:1fr 1fr }} .kpi {{ margin-right:8px;padding-right:8px }} .kpi b {{ font-size:27px }} .chart-wrap {{ padding:18px 13px }} footer {{ flex-direction:column }} }}
 </style></head><body><div class="shell">
@@ -160,6 +202,7 @@ table {{ border-collapse:collapse;width:100%;font:13px ui-monospace,SFMono-Regul
 <section class="chart-wrap"><div class="chart-top"><div><div class="label">01 / Full-sample equity trajectory</div><h2>Strategy versus market</h2></div><div class="legend"><span><i></i>Signal strategy</span><span><i class="benchmark"></i>Buy and hold</span></div></div>
 <svg viewBox="-5 -5 950 280" role="img" aria-label="Cumulative equity for strategy and benchmark"><path d="M 0 270 H 940" stroke="#bcc8bd" stroke-width="1" fill="none"/><path d="{chart_path(benchmark)}" stroke="#0d746a" stroke-width="2.5" fill="none"/><path d="{chart_path(strategy)}" stroke="#d44b32" stroke-width="3.2" fill="none"/></svg>
 <div class="chart-caption"><span>{rows[0].session_date}</span><span>Starts at 1.00 · both curves use one scale</span><span>{rows[-1].period_end_session_date}</span></div></section>
+{coverage_section}
 <section class="grid"><div class="method"><div class="label">02 / Method</div><h2>One clock for every claim.</h2><ol>
 <li><span>01</span>Use only source records with an availability time at or before the market close.</li>
 <li><span>02</span>Score the latest value against {history} earlier values. The latest value never enters its own baseline.</li>
@@ -169,5 +212,6 @@ table {{ border-collapse:collapse;width:100%;font:13px ui-monospace,SFMono-Regul
 <section class="rule" style="margin-top:55px"><div class="section-head"><h2>Performance ledger</h2><div class="eyebrow">252 sessions / year for annualized statistics</div></div><div class="table-scroll"><table><thead><tr><th>Split</th><th>Series</th><th>Periods</th><th>Total return</th><th>Volatility</th><th>Sharpe</th><th>Max drawdown</th></tr></thead><tbody>{''.join(table_rows)}</tbody></table></div>{f'<p class="eyebrow">Price momentum: long when the latest close is at least the close {momentum_lookback} sessions ago, with the same execution lag and costs.</p>' if momentum_returns is not None else ''}</section>
 <section class="rule" style="margin-top:55px"><div class="section-head"><h2>Recent periods</h2><div class="eyebrow">Last 12 executable intervals</div></div><div class="table-scroll"><table><thead><tr><th>Executed</th><th>Split</th><th>Position</th><th>Score</th><th>Net return</th><th>Benchmark</th></tr></thead><tbody>{recent_rows}</tbody></table></div></section>
 <footer><span>Indicator Lab · reproducible local report</span><span>Summary JSON and full period CSV accompany this page.</span></footer></div></body></html>""", encoding="utf-8")
-    return json_path, csv_path, html_path
+    return ((json_path, csv_path, html_path, coverage_path) if coverage_path is not None
+            else (json_path, csv_path, html_path))
 

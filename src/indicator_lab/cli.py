@@ -8,6 +8,7 @@ from .backtest import run_backtest
 from .baselines import aligned_momentum_returns
 from .calendar import load_calendar, validate_market_calendar
 from .compare import compare_reports
+from .coverage import analyze_coverage
 from .demo import write_demo_data
 from .io import load_market, load_observations
 from .provenance import load_manifest
@@ -242,6 +243,11 @@ def main(argv: list[str] | None = None) -> int:
             bars, observations, symbol=args.symbol, source=args.source,
             metric=args.metric, history=args.history, max_age_days=args.max_age_days,
         )
+        coverage = analyze_coverage(
+            bars, observations, signals, symbol=args.symbol, source=args.source,
+            metric=args.metric, history=args.history, max_age_days=args.max_age_days,
+            test_start=args.test_start, session_dates=session_dates,
+        )
         rows = run_backtest(
             bars, signals, symbol=args.symbol, test_start=args.test_start,
             threshold=args.threshold, cost_bps=args.cost_bps, session_dates=session_dates,
@@ -260,6 +266,7 @@ def main(argv: list[str] | None = None) -> int:
             provenance=provenance,
             momentum_returns=momentum_returns,
             momentum_lookback=args.momentum_lookback,
+            coverage=coverage,
         )
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
