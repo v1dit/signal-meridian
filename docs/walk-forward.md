@@ -1,0 +1,34 @@
+# Walk-forward threshold evaluation
+
+The `walk-forward` command evaluates a fixed set of spike-score thresholds with
+an expanding training history. At each fold's decision close, it selects the
+candidate with the highest compounded training return after trading costs.
+Only return windows already completed by that close enter the training score.
+The chosen threshold then applies to the next block of executable periods.
+
+```sh
+PYTHONPATH=src python3 -m indicator_lab.cli walk-forward-demo \
+  --initial-train-periods 60 --test-periods-per-fold 20 \
+  --thresholds 0,0.5,1,1.5,2
+```
+
+The command above generates synthetic inputs. For imported data, use
+`walk-forward` with the same `--market`, `--observations`, `--calendar`, and
+`--manifest` inputs as `run`, plus a symbol, signal source/metric, and the
+fold settings. The imported-data path validates source hashes and the exchange
+calendar before evaluating.
+
+The output contains `walk-forward.json` and `walk-forward-periods.csv`. The
+JSON records each fold's threshold selection time, latest completed training
+return, chosen threshold, train score, test metrics, overall test metrics, and
+a SHA-256 digest of the period ledger. The first test fold starts in cash;
+subsequent folds carry the actual previous position and charge the correct
+cost when the threshold changes. A final incomplete test block is excluded.
+
+Choose the threshold grid, training length, test block length, source, and
+metric **before** examining test performance. Repeatedly changing these after
+seeing results is still overfitting, even with a walk-forward procedure. The
+training objective is total return, which can be unstable for short windows;
+report its sensitivity and compare with simple baselines before drawing any
+conclusion. Synthetic output is for pipeline verification only.
+

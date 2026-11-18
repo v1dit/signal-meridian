@@ -18,10 +18,12 @@
   missing-session detection, and local-date train/test splits.
 - US–India report comparison with matched rule settings, a shared test window,
   source-ledger hashes, local-currency metrics, and an offline dashboard.
+- Expanding-window walk-forward threshold selection with completed-return
+  cutoffs, fold transition costs, and auditable JSON/CSV output.
 
 ## Next valuable work
 
-1. Add walk-forward evaluation, sensitivity analyses, and stronger baselines.
+1. Add sensitivity analyses and stronger baselines for signal credibility.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are
