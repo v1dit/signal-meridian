@@ -14,10 +14,13 @@
   skips incomplete periods, rejects censored values, and preserves hashes.
 - Offline Reddit JSONL importer for explicit company aliases and sampled daily
   mention counts, with duplicate handling and capture-aware availability.
+- Exchange session calendar validation for imported data, with exact closes,
+  missing-session detection, and local-date train/test splits.
 
 ## Next valuable work
 
-1. Handle market-specific trading calendars and timezone-aware US/India comparisons.
+1. Build a comparable US–India research workflow with separate manifests,
+   currencies, and common evaluation windows.
 2. Add walk-forward evaluation, sensitivity analyses, and stronger baselines.
 3. Add live provider adapters only after checking current APIs, terms, credentials, and rate limits.
 4. Add AWS infrastructure only after an account, region, and cost budget are provided.

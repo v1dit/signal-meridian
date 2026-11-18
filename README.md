@@ -34,6 +34,7 @@ Run on your own exports:
 ```sh
 PYTHONPATH=src python3 -m indicator_lab.cli run \
   --market data/raw/market.csv --observations data/raw/observations.csv \
+  --calendar data/raw/calendar.csv \
   --manifest data/raw/manifest.json \
   --symbol AAPL --source trends --metric search_interest \
   --test-start 2025-01-01
@@ -46,9 +47,10 @@ merely the date it describes. Prices should be adjusted for corporate actions
 before running a serious study. The initial engine handles one symbol and one
 source metric per run.
 
-Imported-data runs require a [provenance manifest](docs/data-contract.md) that
-names the providers, records how availability was determined, declares adjusted
-prices, and binds both CSV files by SHA-256. The program checks the declaration
+Imported-data runs require a [provenance manifest](docs/data-contract.md) and
+an [exchange session calendar](docs/calendar.md) that name the providers,
+record how availability was determined, declare adjusted prices, and bind all
+three CSV files by SHA-256. The program checks the declaration
 and hashes; it cannot independently prove a provider's adjustment or timestamp
 claims.
 

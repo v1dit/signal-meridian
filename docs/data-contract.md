@@ -1,6 +1,6 @@
 # Imported-data contract
 
-The `run` command needs two CSV files and a JSON manifest. Keep provider exports
+The `run` command needs three CSV files and a JSON manifest. Keep provider exports
 and their manifest under `data/raw/` so private or licensed data is not pushed
 to Git.
 
@@ -9,8 +9,18 @@ to Git.
 Columns: `symbol,close_at,close`. One row per symbol and market close. All
 timestamps need an ISO 8601 UTC offset. `close` must be a positive, finite,
 corporate-action-adjusted close. The market calendar and exchange are declared
-in the manifest. The current engine does not independently validate holiday
-calendars or the provider's adjustment method.
+in the manifest. The engine checks bars against a supplied
+[session calendar](calendar.md); it cannot independently prove that calendar
+or the provider's price adjustment is correct.
+
+## Calendar CSV
+
+Columns: `exchange,session_date,close_at`. One row per exchange trading
+session, sorted by local session date. The calendar's exchange and IANA time
+zone are declared in the manifest. Every market bar must have an exact calendar
+close, and every scheduled session between the first and last bar must have a
+bar. Source the calendar from a trusted provider; weekdays alone do not
+capture holidays or half days.
 
 ## Observation CSV
 
@@ -31,12 +41,14 @@ credible historical alternative-data backtest.
 
 ## Manifest
 
-Compute the exact CSV hashes with `shasum -a 256 data/raw/market.csv` and
-`shasum -a 256 data/raw/observations.csv`, then replace the example digests.
+Compute the exact CSV hashes with `shasum -a 256` for each of the market,
+observations, and calendar files, then replace the example digests. Manifest
+schema version 2 adds the required verified calendar; version 1 manifests need
+to be updated before an imported-data run.
 
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "market": {
     "provider": "Documented market data provider",
     "retrieved_at": "2026-11-17T20:00:00Z",
@@ -52,6 +64,14 @@ Compute the exact CSV hashes with `shasum -a 256 data/raw/market.csv` and
     "license_or_terms": "Your applicable data agreement",
     "sha256": "REPLACE_WITH_64_HEX_CHARACTERS",
     "availability_basis": "captured_at"
+  },
+  "calendar": {
+    "provider": "Documented exchange session schedule",
+    "retrieved_at": "2026-11-17T20:00:00Z",
+    "license_or_terms": "Your applicable data agreement",
+    "sha256": "REPLACE_WITH_64_HEX_CHARACTERS",
+    "exchange": "XNYS",
+    "timezone": "America/New_York"
   }
 }
 ```
