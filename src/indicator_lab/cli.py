@@ -6,6 +6,7 @@ from pathlib import Path
 
 from .backtest import run_backtest
 from .calendar import load_calendar, validate_market_calendar
+from .compare import compare_reports
 from .demo import write_demo_data
 from .io import load_market, load_observations
 from .provenance import load_manifest
@@ -70,6 +71,10 @@ def main(argv: list[str] | None = None) -> int:
     reddit.add_argument("--mapping", type=Path, required=True,
                         help="explicit company alias mapping JSON")
     reddit.add_argument("--out", type=Path, required=True)
+    compare = commands.add_parser("compare", help="compare US and India test reports")
+    compare.add_argument("--us", type=Path, required=True, help="US report directory")
+    compare.add_argument("--india", type=Path, required=True, help="India report directory")
+    compare.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
         if args.command == "trends-import":
@@ -89,6 +94,10 @@ def main(argv: list[str] | None = None) -> int:
             print(args.out.with_suffix(".metadata.json").resolve())
             print(f"Converted {metadata['unique_records']} unique records into "
                   f"{metadata['completed_symbol_days']} completed symbol-days")
+            return 0
+        if args.command == "compare":
+            for output in compare_reports(args.us, args.india, args.out):
+                print(output.resolve())
             return 0
         if args.command == "demo":
             market_path, observations_path = write_demo_data(args.data_dir)
@@ -118,7 +127,7 @@ def main(argv: list[str] | None = None) -> int:
         outputs = write_report(
             rows, args.out, source=args.source, metric=args.metric,
             test_start=args.test_start, threshold=args.threshold,
-            history=args.history, cost_bps=args.cost_bps,
+            history=args.history, max_age_days=args.max_age_days, cost_bps=args.cost_bps,
             synthetic=args.command == "demo",
             provenance=provenance,
         )

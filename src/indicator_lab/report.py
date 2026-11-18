@@ -29,6 +29,7 @@ def write_report(
     test_start: date,
     threshold: float,
     history: int,
+    max_age_days: int = 7,
     cost_bps: float,
     synthetic: bool = False,
     provenance: dict | None = None,
@@ -42,7 +43,8 @@ def write_report(
     summary = summarize(rows)
     config = {"symbol": rows[0].symbol, "source": source, "metric": metric,
               "test_start": test_start.isoformat(), "threshold": threshold,
-              "history": history, "cost_bps": cost_bps, "synthetic": synthetic,
+              "history": history, "max_age_days": max_age_days,
+              "cost_bps": cost_bps, "synthetic": synthetic,
               "execution": "decision at close i; fill at close i+1; earn close i+1 to close i+2"}
     json_path = directory / "summary.json"
     csv_path = directory / "periods.csv"

@@ -1,0 +1,171 @@
+"""Auditable US–India comparison over a shared out-of-sample date window."""
+
+import csv
+import json
+from datetime import date
+from html import escape
+from math import isfinite
+from pathlib import Path
+
+from .metrics import series_metrics
+from .provenance import sha256_file
+
+MATCHED_SETTINGS = ("source", "metric", "history", "max_age_days", "threshold",
+                    "cost_bps", "test_start", "execution")
+REQUIRED_PERIOD_COLUMNS = {"symbol", "split", "session_date", "period_end_session_date",
+                           "net_return", "benchmark_return"}
+
+
+def _load_report(directory: str | Path) -> dict:
+    directory = Path(directory)
+    summary_path, periods_path = directory / "summary.json", directory / "periods.csv"
+    try:
+        summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{summary_path}: invalid JSON: {exc}") from exc
+    if not isinstance(summary, dict) or not isinstance(summary.get("config"), dict):
+        raise ValueError(f"{summary_path}: missing report config")
+    if any(setting not in summary["config"] for setting in MATCHED_SETTINGS):
+        raise ValueError(f"{summary_path}: missing comparable research settings; rerun the source report")
+    if not isinstance(summary["config"].get("symbol"), str) or not summary["config"]["symbol"]:
+        raise ValueError(f"{summary_path}: missing symbol")
+    if not isinstance(summary["config"].get("synthetic"), bool):
+        raise ValueError(f"{summary_path}: synthetic flag must be a boolean")
+    expected_hash = summary.get("periods_sha256")
+    if not isinstance(expected_hash, str) or sha256_file(periods_path) != expected_hash:
+        raise ValueError(f"{directory}: period ledger hash mismatch; rerun the source report")
+    rows = []
+    with periods_path.open(newline="", encoding="utf-8") as handle:
+        reader = csv.DictReader(handle)
+        if reader.fieldnames is None or not REQUIRED_PERIOD_COLUMNS.issubset(reader.fieldnames):
+            raise ValueError(f"{periods_path}: missing period columns")
+        for line, row in enumerate(reader, start=2):
+            try:
+                if None in row or any(row.get(key) is None for key in REQUIRED_PERIOD_COLUMNS):
+                    raise ValueError("malformed period row")
+                start = date.fromisoformat(row["session_date"])
+                end = date.fromisoformat(row["period_end_session_date"])
+                if end <= start:
+                    raise ValueError("period end must follow execution session")
+                net, benchmark = float(row["net_return"]), float(row["benchmark_return"])
+                if not isfinite(net) or not isfinite(benchmark):
+                    raise ValueError("returns must be finite")
+                if row["split"] not in {"train", "test"}:
+                    raise ValueError("invalid split")
+                if row["symbol"] != summary["config"].get("symbol"):
+                    raise ValueError("period symbol does not match report config")
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"{periods_path}:{line}: {exc}") from exc
+            rows.append({"start": start, "end": end, "net": net,
+                         "benchmark": benchmark, "split": row["split"]})
+    if len(rows) != summary.get("periods"):
+        raise ValueError(f"{directory}: period count does not match report summary")
+    test_rows = [row for row in rows if row["split"] == "test"]
+    if not test_rows:
+        raise ValueError(f"{directory}: no out-of-sample periods")
+    if any(left["start"] >= right["start"] for left, right in zip(test_rows, test_rows[1:])):
+        raise ValueError(f"{directory}: test sessions are not strictly ordered")
+    return {"config": summary["config"], "provenance": summary.get("provenance"),
+            "test_rows": test_rows, "summary_sha256": sha256_file(summary_path),
+            "periods_sha256": expected_hash}
+
+
+def _pct(value: float | int | None) -> str:
+    return "—" if value is None else f"{value * 100:+.2f}%"
+
+
+def compare_reports(us_directory: str | Path, india_directory: str | Path,
+                    output_directory: str | Path) -> tuple[Path, Path]:
+    us, india = _load_report(us_directory), _load_report(india_directory)
+    for setting in MATCHED_SETTINGS:
+        if us["config"].get(setting) != india["config"].get(setting):
+            raise ValueError(f"research settings differ: {setting}")
+    if us["config"].get("synthetic") != india["config"].get("synthetic"):
+        raise ValueError("cannot compare a synthetic report with an imported-data report")
+    synthetic = bool(us["config"].get("synthetic"))
+    if not synthetic:
+        for label, report, currency in (("US", us, "USD"), ("India", india, "INR")):
+            provenance = report["provenance"]
+            if not isinstance(provenance, dict) or not isinstance(provenance.get("market"), dict):
+                raise ValueError(f"{label} report needs market provenance")
+            if provenance["market"].get("currency") != currency:
+                raise ValueError(f"{label} report currency must be {currency}")
+            if not isinstance(provenance["market"].get("exchange"), str) or not provenance["market"]["exchange"]:
+                raise ValueError(f"{label} report needs a market exchange")
+    start = max(report["test_rows"][0]["start"] for report in (us, india))
+    end = min(report["test_rows"][-1]["end"] for report in (us, india))
+    if end <= start:
+        raise ValueError("reports have no overlapping out-of-sample date window")
+    results = {}
+    for label, report in (("us", us), ("india", india)):
+        selected = [row for row in report["test_rows"]
+                    if row["start"] >= start and row["end"] <= end]
+        if not selected:
+            raise ValueError(f"{label} report has no complete interval in shared window")
+        strategy = series_metrics([row["net"] for row in selected])
+        benchmark = series_metrics([row["benchmark"] for row in selected])
+        results[label] = {
+            "symbol": report["config"]["symbol"],
+            "exchange": ("SYNTHETIC" if synthetic else report["provenance"]["market"]["exchange"]),
+            "currency": ("N/A" if synthetic else report["provenance"]["market"]["currency"]),
+            "first_session": selected[0]["start"].isoformat(),
+            "last_period_end": selected[-1]["end"].isoformat(),
+            "strategy": strategy,
+            "benchmark": benchmark,
+            "return_gap": strategy["total_return"] - benchmark["total_return"],
+            "source_summary_sha256": report["summary_sha256"],
+            "source_periods_sha256": report["periods_sha256"],
+        }
+    comparison = {
+        "window": {"start": start.isoformat(), "end": end.isoformat(),
+                   "definition": "full test return intervals within shared local-date bounds"},
+        "settings": {key: us["config"][key] for key in MATCHED_SETTINGS},
+        "synthetic": synthetic,
+        "markets": results,
+        "interpretation": "Local-currency returns on each exchange's own sessions; no FX conversion or matched-day claim",
+    }
+    output_directory = Path(output_directory)
+    output_directory.mkdir(parents=True, exist_ok=True)
+    json_path, html_path = output_directory / "comparison.json", output_directory / "index.html"
+    json_path.write_text(json.dumps(comparison, indent=2) + "\n", encoding="utf-8")
+
+    cards = []
+    for label, caption in (("us", "United States"), ("india", "India")):
+        item = results[label]
+        cards.append(f"""<article class="market {label}"><div class="eyebrow">{caption} / {escape(item['exchange'])}</div>
+<h2>{escape(item['symbol'])}</h2><p class="currency">{escape(item['currency'])} · {item['strategy']['periods']} local sessions</p>
+<div class="return"><span>Signal strategy</span><strong>{_pct(item['strategy']['total_return'])}</strong></div>
+<div class="return"><span>Local benchmark</span><strong>{_pct(item['benchmark']['total_return'])}</strong></div>
+<div class="gap"><span>Return gap</span><b>{_pct(item['return_gap'])}</b></div>
+<div class="detail"><span>Strategy drawdown</span><b>{_pct(item['strategy']['max_drawdown'])}</b></div>
+<div class="detail"><span>Strategy volatility</span><b>{_pct(item['strategy']['annualized_volatility'])}</b></div>
+<div class="detail"><span>Sessions covered</span><b>{item['first_session']} – {item['last_period_end']}</b></div></article>""")
+    warning = ("SYNTHETIC COMPARISON · NOT MARKET EVIDENCE" if synthetic
+               else "IMPORTED DATA · CHECK SOURCE COVERAGE AND MAPPING")
+    html_path.write_text(f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Indicator Lab · Market comparison</title><style>
+:root {{ --paper:#f6f3ea;--ink:#172624;--muted:#63716b;--line:#bec9bf;--red:#d44b32;--green:#0d746a }}
+* {{box-sizing:border-box}} body {{margin:0;background:var(--paper);color:var(--ink);font-family:Georgia,'Times New Roman',serif}}
+main {{max-width:1200px;margin:auto;padding:32px 42px 80px}} header {{display:flex;justify-content:space-between;gap:24px;border-bottom:2px solid var(--ink);padding-bottom:16px}}
+.brand,.eyebrow,.stamp,.currency,.return span,.gap span,.detail,footer {{font-family:ui-monospace,SFMono-Regular,monospace}}
+.brand {{font-size:18px;font-weight:700;letter-spacing:-.07em}} .brand em {{font-style:normal;color:var(--red)}}
+.stamp,.eyebrow {{font-size:11px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}} .stamp {{text-align:right}}
+.intro {{padding:65px 0 45px;display:grid;grid-template-columns:1.4fr .6fr;gap:55px;align-items:end}}
+h1 {{font-size:clamp(54px,8vw,102px);line-height:.89;letter-spacing:-.07em;font-weight:500;margin:20px 0 0}}
+.intro p {{font-size:17px;line-height:1.5;color:#40504b;border-left:2px solid var(--red);padding-left:20px;margin:0}}
+.markets {{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--ink);border:1px solid var(--ink)}}
+.market {{background:var(--paper);padding:32px 33px 40px}} .market.india {{background:#e9eee7}} .market h2 {{font-size:70px;font-weight:500;letter-spacing:-.07em;margin:14px 0 0}}
+.currency {{font-size:12px;color:var(--muted);margin:0 0 45px}} .return,.gap,.detail {{display:flex;justify-content:space-between;align-items:baseline;gap:18px;border-top:1px solid var(--line);padding:17px 0}}
+.return span,.gap span {{font-size:12px;color:var(--muted)}} .return strong {{font-size:37px;font-weight:500;letter-spacing:-.06em}} .gap {{border-top:2px solid var(--ink);margin-top:12px}} .gap b {{font-size:29px;font-weight:500;color:var(--red)}}
+.detail {{font-size:12px}} .detail span {{color:var(--muted)}} .detail b {{font-weight:500;text-align:right}}
+.notes {{display:grid;grid-template-columns:1fr 1fr;gap:55px;padding:50px 0;border-bottom:2px solid var(--ink)}} .notes h2 {{font-size:30px;font-weight:500;margin:10px 0}}
+.notes p {{font-size:16px;line-height:1.5;color:#40504b;margin:0}} footer {{display:flex;justify-content:space-between;gap:20px;margin-top:20px;color:var(--muted);font-size:11px;text-transform:uppercase}}
+@media(max-width:760px) {{main {{padding:22px}} .intro,.markets,.notes {{grid-template-columns:1fr;gap:25px}} .intro {{padding:48px 0}} .market {{padding:26px}} .market h2 {{font-size:55px}} footer {{flex-direction:column}}}}
+</style></head><body><main><header><div class="brand">INDICATOR<em> / </em>LAB</div><div class="stamp">MARKET COMPARISON 001<br>{escape(warning)}</div></header>
+<section class="intro"><div><div class="eyebrow">Out-of-sample / cross-market review</div><h1>One rule.<br>Two markets.</h1></div>
+<p>Shared window: {start} to {end}. The signal definition and costs match; each market uses its own exchange sessions and local-currency benchmark.</p></section>
+<section class="markets">{''.join(cards)}</section>
+<section class="notes"><div><div class="eyebrow">01 / What is comparable</div><h2>A fixed research rule.</h2><p>Source, metric, history, stale-data limit, threshold, cost, and test start match across the two reports. Returns are recomputed from complete test intervals inside the shared date window.</p></div>
+<div><div class="eyebrow">02 / What remains open</div><h2>Different market clocks.</h2><p>Session counts can differ. Returns remain in USD and INR, without FX conversion or same-day pairing. Source coverage, company mapping, adjusted prices, and survivorship require separate review. Matching settings alone do not prove transferability.</p></div></section>
+<footer><span>Indicator Lab · research comparison</span><span>Source hashes and full metrics: comparison.json</span></footer></main></body></html>""", encoding="utf-8")
+    return json_path, html_path

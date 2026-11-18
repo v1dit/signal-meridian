@@ -6,7 +6,7 @@ from statistics import mean, pstdev
 from .models import BacktestRow
 
 
-def _series_metrics(returns: list[float]) -> dict[str, float | int | None]:
+def series_metrics(returns: list[float]) -> dict[str, float | int | None]:
     if not returns:
         return {"periods": 0, "total_return": None, "annualized_return": None,
                 "annualized_volatility": None, "sharpe": None, "max_drawdown": None}
@@ -32,8 +32,8 @@ def _series_metrics(returns: list[float]) -> dict[str, float | int | None]:
 def summarize(rows: list[BacktestRow]) -> dict[str, dict[str, dict[str, float | int | None]]]:
     return {
         split: {
-            "strategy": _series_metrics([row.net_return for row in selected]),
-            "benchmark": _series_metrics([row.benchmark_return for row in selected]),
+            "strategy": series_metrics([row.net_return for row in selected]),
+            "benchmark": series_metrics([row.benchmark_return for row in selected]),
         }
         for split, selected in (
             ("all", rows),
