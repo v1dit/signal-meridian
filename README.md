@@ -56,5 +56,9 @@ For a Google Trends Explore CSV, use the conservative
 [Trends importer](docs/google-trends.md). It records the actual capture time as
 the availability time for every exported value.
 
+For authorized, timestamped Reddit JSONL captures, use the
+[Reddit importer](docs/reddit.md) to produce daily mention counts with explicit
+company aliases and capture-aware availability.
+
 See [the research plan](docs/research-plan.md) for methodology and upcoming work.
 
