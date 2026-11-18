@@ -1,0 +1,49 @@
+# Prespecified sensitivity analysis
+
+The `sensitivity` command reports a fixed grid of spike-history lengths,
+score thresholds, and trading-cost assumptions. It evaluates every cell on
+the same executable return windows, after all requested histories have warmed
+up. The grid is sorted and capped at 200 scenarios. No cell is selected as a
+winner, and the program does not optimize against the test period.
+
+Choose the symbol, source, metric, grid, and out-of-sample start **before**
+examining test returns. Retuning the grid after seeing the output turns the
+test set into training data. The command is a descriptive stress check; it is
+not a multiple-testing correction or proof of predictive value.
+
+For a pipeline check with deterministic synthetic data:
+
+```sh
+PYTHONPATH=src python3 -m indicator_lab.cli sensitivity-demo \
+  --histories 10,20,30 --thresholds 0,0.5,1,1.5,2 \
+  --costs-bps 0,10,25 --test-start 2024-07-01
+```
+
+For imported data, supply `--market`, `--observations`, `--calendar`, and
+`--manifest` as with `run`, plus an explicit `--test-start` exchange session
+date. The imported-data path verifies the three file hashes, adjusted-price
+declaration, observation availability basis, and session calendar before
+evaluation. Example:
+
+```sh
+PYTHONPATH=src python3 -m indicator_lab.cli sensitivity \
+  --market data/raw/market.csv --observations data/raw/observations.csv \
+  --calendar data/raw/calendar.csv --manifest data/raw/manifest.json \
+  --symbol AAPL --source trends --metric search_interest \
+  --histories 10,20,30 --thresholds 0,0.5,1,1.5,2 \
+  --costs-bps 0,10,25 --test-start 2025-01-01
+```
+
+The output is `sensitivity-grid.csv` and `sensitivity.json`. Each grid row
+records train and test period counts, compounded returns, test drawdown,
+buy-and-hold return, return gap, exposure, turnover, and charged cost. Every
+row uses the same market return windows and benchmark. Costs are charged for
+each position change, including a change at the train/test boundary. Positions
+are carried from the earlier warm-up portion of each scenario into the common
+window; the window truncation does not invent a new flat start. The JSON
+records the common window, grid settings, provenance, synthetic flag, and a
+SHA-256 digest binding it to the grid CSV.
+
+Synthetic output demonstrates the mechanics only. A real-data interpretation
+also needs representative source coverage, source licensing, timestamp
+evidence, adjusted prices, and a split that was held back before analysis.

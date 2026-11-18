@@ -22,10 +22,13 @@
   cutoffs, fold transition costs, and auditable JSON/CSV output.
 - Point-in-time price-momentum baseline aligned with signal periods and charged
   the same execution lag and position-change costs.
+- Prespecified history, threshold, and cost sensitivity grid with common
+  executable periods, train/test metrics, and hash-bound CSV/JSON outputs.
 
 ## Next valuable work
 
-1. Add prespecified parameter and cost sensitivity analysis for signal credibility.
+1. Add data-coverage and missingness diagnostics so reports show where each
+   source was and was not usable.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are

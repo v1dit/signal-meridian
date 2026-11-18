@@ -73,5 +73,9 @@ credentials; imported-data runs use the same manifest and calendar checks.
 Ordinary reports also include a [price-momentum baseline](docs/baselines.md)
 on the same return windows and a buy-and-hold benchmark.
 
+Use the [sensitivity workflow](docs/sensitivity.md) to report a prespecified
+grid of signal history, threshold, and trading costs over matched train and
+test return windows. It reports every scenario without choosing a test winner.
+
 See [the research plan](docs/research-plan.md) for methodology and upcoming work.
 
