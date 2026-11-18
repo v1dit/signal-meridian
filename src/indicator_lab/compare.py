@@ -7,13 +7,71 @@ from html import escape
 from math import isfinite
 from pathlib import Path
 
+from .coverage import STATUSES
+from .io import parse_timestamp
 from .metrics import series_metrics
 from .provenance import sha256_file
 
 MATCHED_SETTINGS = ("source", "metric", "history", "max_age_days", "momentum_lookback", "threshold",
                     "cost_bps", "test_start", "execution")
-REQUIRED_PERIOD_COLUMNS = {"symbol", "split", "session_date", "period_end_session_date",
+REQUIRED_PERIOD_COLUMNS = {"symbol", "split", "decision_at", "executed_at",
+                           "session_date", "period_end_session_date",
                            "net_return", "benchmark_return"}
+REQUIRED_COVERAGE_COLUMNS = {"decision_at", "executed_at", "session_date",
+                             "split", "status", "available_observations",
+                             "latest_observed_at", "latest_available_at"}
+
+
+def _load_coverage(directory: Path, metadata: object, periods: list[dict]) -> tuple[dict, str] | tuple[None, None]:
+    if metadata is None:
+        return None, None
+    if not isinstance(metadata, dict) or not isinstance(metadata.get("ledger_sha256"), str):
+        raise ValueError(f"{directory}: invalid coverage metadata")
+    path = directory / "coverage.csv"
+    expected_hash = metadata["ledger_sha256"]
+    if sha256_file(path) != expected_hash:
+        raise ValueError(f"{directory}: coverage ledger hash mismatch; rerun the source report")
+    rows = {}
+    with path.open(newline="", encoding="utf-8") as handle:
+        reader = csv.DictReader(handle)
+        if reader.fieldnames is None or not REQUIRED_COVERAGE_COLUMNS.issubset(reader.fieldnames):
+            raise ValueError(f"{path}: missing coverage columns; rerun the source report")
+        for line, row in enumerate(reader, start=2):
+            try:
+                if None in row or any(row.get(key) is None for key in REQUIRED_COVERAGE_COLUMNS):
+                    raise ValueError("malformed coverage row")
+                decision = parse_timestamp(row["decision_at"])
+                execution = parse_timestamp(row["executed_at"])
+                session = date.fromisoformat(row["session_date"])
+                if execution <= decision:
+                    raise ValueError("execution must follow decision")
+                if row["split"] not in {"train", "test"} or row["status"] not in STATUSES:
+                    raise ValueError("invalid split or coverage status")
+                available_count = int(row["available_observations"])
+                if available_count < 0 or (available_count == 0) != (row["status"] == "no_observation"):
+                    raise ValueError("coverage count does not match status")
+                if available_count:
+                    if not row["latest_observed_at"] or not row["latest_available_at"]:
+                        raise ValueError("coverage value is missing source timestamps")
+                    observed = parse_timestamp(row["latest_observed_at"])
+                    available = parse_timestamp(row["latest_available_at"])
+                    if observed > available or available > decision:
+                        raise ValueError("coverage uses a future source value")
+                elif row["latest_observed_at"] or row["latest_available_at"]:
+                    raise ValueError("coverage without observations has source timestamps")
+                if execution in rows:
+                    raise ValueError("duplicate coverage execution")
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"{path}:{line}: {exc}") from exc
+            rows[execution] = {"session": session, "split": row["split"],
+                               "status": row["status"], "decision": decision}
+    for period in periods:
+        item = rows.get(period["execution"])
+        if (item is None or item["session"] != period["start"]
+                or item["split"] != period["split"]
+                or item["decision"] != period["decision"]):
+            raise ValueError(f"{directory}: coverage does not align with period ledger")
+    return rows, expected_hash
 
 
 def _load_report(directory: str | Path) -> dict:
@@ -45,8 +103,12 @@ def _load_report(directory: str | Path) -> dict:
                     raise ValueError("malformed period row")
                 start = date.fromisoformat(row["session_date"])
                 end = date.fromisoformat(row["period_end_session_date"])
+                decision = parse_timestamp(row["decision_at"])
+                execution = parse_timestamp(row["executed_at"])
                 if end <= start:
                     raise ValueError("period end must follow execution session")
+                if execution <= decision:
+                    raise ValueError("execution must follow decision")
                 net, benchmark = float(row["net_return"]), float(row["benchmark_return"])
                 if not isfinite(net) or not isfinite(benchmark):
                     raise ValueError("returns must be finite")
@@ -56,7 +118,8 @@ def _load_report(directory: str | Path) -> dict:
                     raise ValueError("period symbol does not match report config")
             except (TypeError, ValueError) as exc:
                 raise ValueError(f"{periods_path}:{line}: {exc}") from exc
-            rows.append({"start": start, "end": end, "net": net,
+            rows.append({"start": start, "end": end, "decision": decision,
+                         "execution": execution, "net": net,
                          "benchmark": benchmark, "split": row["split"]})
     if len(rows) != summary.get("periods"):
         raise ValueError(f"{directory}: period count does not match report summary")
@@ -65,9 +128,11 @@ def _load_report(directory: str | Path) -> dict:
         raise ValueError(f"{directory}: no out-of-sample periods")
     if any(left["start"] >= right["start"] for left, right in zip(test_rows, test_rows[1:])):
         raise ValueError(f"{directory}: test sessions are not strictly ordered")
+    coverage, coverage_hash = _load_coverage(directory, summary.get("coverage"), rows)
     return {"config": summary["config"], "provenance": summary.get("provenance"),
             "test_rows": test_rows, "summary_sha256": sha256_file(summary_path),
-            "periods_sha256": expected_hash}
+            "periods_sha256": expected_hash, "coverage": coverage,
+            "coverage_sha256": coverage_hash}
 
 
 def _pct(value: float | int | None) -> str:
@@ -82,6 +147,8 @@ def compare_reports(us_directory: str | Path, india_directory: str | Path,
             raise ValueError(f"research settings differ: {setting}")
     if us["config"].get("synthetic") != india["config"].get("synthetic"):
         raise ValueError("cannot compare a synthetic report with an imported-data report")
+    if (us["coverage"] is None) != (india["coverage"] is None):
+        raise ValueError("source reports differ in coverage availability; rerun both reports")
     synthetic = bool(us["config"].get("synthetic"))
     if not synthetic:
         for label, report, currency in (("US", us, "USD"), ("India", india, "INR")):
@@ -104,6 +171,12 @@ def compare_reports(us_directory: str | Path, india_directory: str | Path,
             raise ValueError(f"{label} report has no complete interval in shared window")
         strategy = series_metrics([row["net"] for row in selected])
         benchmark = series_metrics([row["benchmark"] for row in selected])
+        coverage = None
+        if report["coverage"] is not None:
+            counts = {status: sum(report["coverage"][row["execution"]]["status"] == status
+                                  for row in selected) for status in STATUSES}
+            coverage = {"selected_periods": len(selected), "statuses": counts,
+                        "usable_share": counts["usable"] / len(selected)}
         results[label] = {
             "symbol": report["config"]["symbol"],
             "exchange": ("SYNTHETIC" if synthetic else report["provenance"]["market"]["exchange"]),
@@ -113,8 +186,10 @@ def compare_reports(us_directory: str | Path, india_directory: str | Path,
             "strategy": strategy,
             "benchmark": benchmark,
             "return_gap": strategy["total_return"] - benchmark["total_return"],
+            "coverage": coverage,
             "source_summary_sha256": report["summary_sha256"],
             "source_periods_sha256": report["periods_sha256"],
+            "source_coverage_sha256": report["coverage_sha256"],
         }
     comparison = {
         "window": {"start": start.isoformat(), "end": end.isoformat(),
@@ -122,6 +197,7 @@ def compare_reports(us_directory: str | Path, india_directory: str | Path,
         "settings": {key: us["config"][key] for key in MATCHED_SETTINGS},
         "synthetic": synthetic,
         "markets": results,
+        "coverage_definition": "source status on selected complete test return intervals; excludes earlier warm-up decisions",
         "interpretation": "Local-currency returns on each exchange's own sessions; no FX conversion or matched-day claim",
     }
     output_directory = Path(output_directory)
@@ -132,6 +208,18 @@ def compare_reports(us_directory: str | Path, india_directory: str | Path,
     cards = []
     for label, caption in (("us", "United States"), ("india", "India")):
         item = results[label]
+        if item["coverage"] is None:
+            coverage_detail = '<div class="detail"><span>Source coverage</span><b>Not recorded</b></div>'
+        else:
+            counts = item["coverage"]["statuses"]
+            coverage_detail = (
+                '<div class="detail"><span>Usable source periods</span><b>'
+                f"{counts['usable']} / {item['coverage']['selected_periods']} "
+                f"({item['coverage']['usable_share']:.1%})</b></div>"
+                '<div class="detail"><span>Warm-up / stale / absent</span><b>'
+                f"{counts['insufficient_history']} / {counts['stale']} / "
+                f"{counts['no_observation']}</b></div>"
+            )
         cards.append(f"""<article class="market {label}"><div class="eyebrow">{caption} / {escape(item['exchange'])}</div>
 <h2>{escape(item['symbol'])}</h2><p class="currency">{escape(item['currency'])} · {item['strategy']['periods']} local sessions</p>
 <div class="return"><span>Signal strategy</span><strong>{_pct(item['strategy']['total_return'])}</strong></div>
@@ -139,6 +227,7 @@ def compare_reports(us_directory: str | Path, india_directory: str | Path,
 <div class="gap"><span>Return gap</span><b>{_pct(item['return_gap'])}</b></div>
 <div class="detail"><span>Strategy drawdown</span><b>{_pct(item['strategy']['max_drawdown'])}</b></div>
 <div class="detail"><span>Strategy volatility</span><b>{_pct(item['strategy']['annualized_volatility'])}</b></div>
+{coverage_detail}
 <div class="detail"><span>Sessions covered</span><b>{item['first_session']} – {item['last_period_end']}</b></div></article>""")
     warning = ("SYNTHETIC COMPARISON · NOT MARKET EVIDENCE" if synthetic
                else "IMPORTED DATA · CHECK SOURCE COVERAGE AND MAPPING")
@@ -166,6 +255,6 @@ h1 {{font-size:clamp(54px,8vw,102px);line-height:.89;letter-spacing:-.07em;font-
 <p>Shared window: {start} to {end}. The signal definition and costs match; each market uses its own exchange sessions and local-currency benchmark.</p></section>
 <section class="markets">{''.join(cards)}</section>
 <section class="notes"><div><div class="eyebrow">01 / What is comparable</div><h2>A fixed research rule.</h2><p>Source, metric, history, stale-data limit, threshold, cost, and test start match across the two reports. Returns are recomputed from complete test intervals inside the shared date window.</p></div>
-<div><div class="eyebrow">02 / What remains open</div><h2>Different market clocks.</h2><p>Session counts can differ. Returns remain in USD and INR, without FX conversion or same-day pairing. Source coverage, company mapping, adjusted prices, and survivorship require separate review. Matching settings alone do not prove transferability.</p></div></section>
+<div><div class="eyebrow">02 / What remains open</div><h2>Different market clocks.</h2><p>Session counts can differ. Returns remain in USD and INR, without FX conversion or same-day pairing. Shown source coverage uses the selected return intervals only; representativeness, company mapping, adjusted prices, and survivorship require separate review. Matching settings alone do not prove transferability.</p></div></section>
 <footer><span>Indicator Lab · research comparison</span><span>Source hashes and full metrics: comparison.json</span></footer></main></body></html>""", encoding="utf-8")
     return json_path, html_path

@@ -1,4 +1,5 @@
 import contextlib
+import csv
 import io
 import json
 import tempfile
@@ -9,6 +10,7 @@ from pathlib import Path
 from indicator_lab.cli import main
 from indicator_lab.compare import compare_reports
 from indicator_lab.models import BacktestRow
+from indicator_lab.provenance import sha256_file
 from indicator_lab.report import write_report
 
 
@@ -38,6 +40,31 @@ def provenance(currency: str, exchange: str) -> dict:
     }
 
 
+def coverage_for(rows: list[BacktestRow], statuses: list[str]) -> dict:
+    ledger = []
+    for row, status in zip(rows, statuses, strict=True):
+        available = row.decision_at - timedelta(days=10 if status == "stale" else 1)
+        ledger.append({
+            "decision_at": row.decision_at.isoformat(),
+            "executed_at": row.executed_at.isoformat(),
+            "session_date": row.session_date.isoformat(),
+            "split": row.split,
+            "status": status,
+            "available_observations": 3,
+            "latest_observed_at": available.isoformat(),
+            "latest_available_at": available.isoformat(),
+            "age_days": 10 if status == "stale" else 1,
+        })
+    counts = {status: statuses.count(status) for status in
+              ("usable", "insufficient_history", "stale", "no_observation")}
+    empty = {status: 0 for status in counts}
+    full = {"decisions": len(rows), "statuses": counts,
+            "usable_share": counts["usable"] / len(rows)}
+    return {"definition": "fixture", "rows": ledger,
+            "summary": {"all": full, "train": {"decisions": 0, "statuses": empty,
+                                               "usable_share": None}, "test": full}}
+
+
 class CompareTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -46,15 +73,21 @@ class CompareTests(unittest.TestCase):
         self.us, self.india, self.output = root / "us", root / "india", root / "comparison"
         self.write_sources()
 
-    def write_sources(self, *, india_history=2, india_currency="INR"):
-        write_report(make_rows("ABC", 5, [0.1, -0.02, 0.03]), self.us,
+    def write_sources(self, *, india_history=2, india_currency="INR", include_coverage=False):
+        us_rows = make_rows("ABC", 5, [0.1, -0.02, 0.03])
+        india_rows = make_rows("XYZ", 6, [0.02, 0.04, -0.01])
+        write_report(us_rows, self.us,
                      source="trends", metric="search_interest", test_start=date(2026, 1, 5),
                      threshold=1.0, history=2, max_age_days=7, cost_bps=10,
-                     provenance=provenance("USD", "XNYS"))
-        write_report(make_rows("XYZ", 6, [0.02, 0.04, -0.01]), self.india,
+                     provenance=provenance("USD", "XNYS"),
+                     coverage=coverage_for(us_rows, ["stale", "usable", "stale"])
+                     if include_coverage else None)
+        write_report(india_rows, self.india,
                      source="trends", metric="search_interest", test_start=date(2026, 1, 5),
                      threshold=1.0, history=india_history, max_age_days=7, cost_bps=10,
-                     provenance=provenance(india_currency, "XNSE"))
+                     provenance=provenance(india_currency, "XNSE"),
+                     coverage=coverage_for(india_rows, ["usable", "usable", "stale"])
+                     if include_coverage else None)
 
     def test_common_window_recomputes_local_market_returns(self):
         json_path, html_path = compare_reports(self.us, self.india, self.output)
@@ -84,11 +117,57 @@ class CompareTests(unittest.TestCase):
             compare_reports(self.us, self.india, self.output)
 
     def test_cli_writes_comparison_outputs(self):
+        self.write_sources(include_coverage=True)
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(main(["compare", "--us", str(self.us), "--india", str(self.india),
                                    "--out", str(self.output)]), 0)
         self.assertTrue((self.output / "comparison.json").exists())
         self.assertTrue((self.output / "index.html").exists())
+        payload = json.loads((self.output / "comparison.json").read_text())
+        self.assertIsNotNone(payload["markets"]["us"]["coverage"])
+
+    def test_compares_hash_bound_coverage_on_shared_return_periods(self):
+        self.write_sources(include_coverage=True)
+        json_path, html_path = compare_reports(self.us, self.india, self.output)
+        result = json.loads(json_path.read_text())
+        self.assertEqual(result["markets"]["us"]["coverage"]["statuses"]["stale"], 1)
+        self.assertEqual(result["markets"]["us"]["coverage"]["selected_periods"], 2)
+        self.assertEqual(result["markets"]["india"]["coverage"]["usable_share"], 1.0)
+        self.assertEqual(result["markets"]["us"]["source_coverage_sha256"],
+                         sha256_file(self.us / "coverage.csv"))
+        self.assertIn("Usable source periods", html_path.read_text())
+
+    def test_rejects_tampered_or_unmatched_coverage_ledgers(self):
+        self.write_sources(include_coverage=True)
+        with (self.us / "coverage.csv").open("a", encoding="utf-8") as handle:
+            handle.write("\n")
+        with self.assertRaisesRegex(ValueError, "coverage ledger hash mismatch"):
+            compare_reports(self.us, self.india, self.output)
+        self.write_sources(include_coverage=True)
+        india = json.loads((self.india / "summary.json").read_text())
+        india.pop("coverage")
+        (self.india / "summary.json").write_text(json.dumps(india))
+        with self.assertRaisesRegex(ValueError, "coverage availability"):
+            compare_reports(self.us, self.india, self.output)
+
+    def test_rejects_future_availability_even_with_updated_ledger_digest(self):
+        self.write_sources(include_coverage=True)
+        path = self.us / "coverage.csv"
+        with path.open(newline="", encoding="utf-8") as handle:
+            reader = csv.DictReader(handle)
+            fieldnames = reader.fieldnames
+            ledger = list(reader)
+        ledger[1]["latest_available_at"] = "2026-01-10T21:00:00+00:00"
+        with path.open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=fieldnames)
+            writer.writeheader()
+            writer.writerows(ledger)
+        summary_path = self.us / "summary.json"
+        summary = json.loads(summary_path.read_text())
+        summary["coverage"]["ledger_sha256"] = sha256_file(path)
+        summary_path.write_text(json.dumps(summary))
+        with self.assertRaisesRegex(ValueError, "future source value"):
+            compare_reports(self.us, self.india, self.output)
 
 
 if __name__ == "__main__":
