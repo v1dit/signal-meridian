@@ -11,6 +11,7 @@ from indicator_lab.cli import main
 from indicator_lab.io import load_market, load_observations
 from indicator_lab.metrics import summarize
 from indicator_lab.models import MarketBar, Observation, Signal
+from indicator_lab.provenance import sha256_file
 from indicator_lab.signals import build_spike_signals
 
 
@@ -101,6 +102,7 @@ class EndToEndTests(unittest.TestCase):
                 self.assertEqual(main(["demo", "--data-dir", str(data), "--out", str(output)]), 0)
             summary = json.loads((output / "summary.json").read_text())
             self.assertTrue(summary["config"]["synthetic"])
+            self.assertEqual(summary["periods_sha256"], sha256_file(output / "periods.csv"))
             self.assertGreater(summary["metrics"]["test"]["strategy"]["periods"], 0)
             self.assertIn("SYNTHETIC DEMO", (output / "index.html").read_text())
             self.assertTrue((output / "periods.csv").exists())

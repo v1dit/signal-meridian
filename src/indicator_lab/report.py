@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .metrics import equity_curve, summarize
 from .models import BacktestRow
+from .provenance import sha256_file
 
 
 def _percent(value: float | int | None) -> str:
@@ -46,14 +47,15 @@ def write_report(
     json_path = directory / "summary.json"
     csv_path = directory / "periods.csv"
     html_path = directory / "index.html"
-    json_path.write_text(json.dumps({"config": config, "provenance": provenance,
-                                    "metrics": summary,
-                                    "periods": len(rows)}, indent=2) + "\n", encoding="utf-8")
     with csv_path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(asdict(rows[0])))
         writer.writeheader()
         for row in rows:
             writer.writerow(asdict(row))
+    json_path.write_text(json.dumps({"config": config, "provenance": provenance,
+                                    "metrics": summary, "periods": len(rows),
+                                    "periods_sha256": sha256_file(csv_path)},
+                                   indent=2) + "\n", encoding="utf-8")
 
     strategy = equity_curve(rows, "net_return")
     benchmark = equity_curve(rows, "benchmark_return")
@@ -79,7 +81,7 @@ def write_report(
         f"({escape(provenance['calendar']['timezone'])}). "
         f"Alternative data: {escape(provenance['observations']['provider'])}; "
         f"availability based on {escape(provenance['observations']['availability_basis'].replace('_', ' '))}. "
-        "The manifest binds both source files by SHA-256. Verify source claims, corporate actions, and survivorship before interpreting results."
+        "The manifest binds all three source files by SHA-256. Verify source claims, corporate actions, and survivorship before interpreting results."
     )
     table_rows = []
     for split in ("train", "test"):
