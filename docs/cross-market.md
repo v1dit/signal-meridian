@@ -1,0 +1,47 @@
+# US–India comparison
+
+Run the same indicator rule separately on a US stock and an Indian stock, using
+each exchange's own adjusted prices, session calendar, alternative-data
+observations, and provenance manifest. Keep the settings identical: source,
+metric, history, stale-data limit, threshold, cost, test start, and execution
+rule. A research report includes a SHA-256 digest of its period ledger.
+
+```sh
+PYTHONPATH=src python3 -m indicator_lab.cli run \
+  --market data/raw/us-market.csv \
+  --observations data/raw/us-observations.csv \
+  --calendar data/raw/us-calendar.csv \
+  --manifest data/raw/us-manifest.json \
+  --symbol AAPL --source trends --metric search_interest \
+  --test-start 2025-01-01 --out reports/generated/us
+
+PYTHONPATH=src python3 -m indicator_lab.cli run \
+  --market data/raw/india-market.csv \
+  --observations data/raw/india-observations.csv \
+  --calendar data/raw/india-calendar.csv \
+  --manifest data/raw/india-manifest.json \
+  --symbol YOUR_INDIAN_SYMBOL --source trends --metric search_interest \
+  --test-start 2025-01-01 --out reports/generated/india
+
+PYTHONPATH=src python3 -m indicator_lab.cli compare \
+  --us reports/generated/us --india reports/generated/india \
+  --out reports/generated/us-india
+```
+
+The comparison verifies each source ledger's hash, checks matching research
+settings, and requires USD and INR as the respective report currencies. It
+selects complete out-of-sample return intervals inside the shared local-date
+window, then recomputes strategy and local benchmark metrics for each market.
+The output is `comparison.json` and an offline `index.html` dashboard.
+
+The two exchanges can have different numbers of sessions inside that window.
+Returns are measured in each market's local currency. There is no currency
+conversion or same-day pairing. A positive return gap in both markets is not
+proof that a US-developed signal transfers to India: different search terms,
+Reddit coverage, company mapping, costs, liquidity, corporate actions, and
+survivorship can all change the interpretation. Fix the rule before observing
+the Indian test set and document that decision separately.
+
+Reports made before the period-ledger digest was added need to be rerun before
+comparison. Generated reports are excluded from Git.
+

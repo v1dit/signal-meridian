@@ -62,5 +62,9 @@ For authorized, timestamped Reddit JSONL captures, use the
 [Reddit importer](docs/reddit.md) to produce daily mention counts with explicit
 company aliases and capture-aware availability.
 
+To compare the same fixed rule across US and Indian reports, use the
+[cross-market comparison workflow](docs/cross-market.md). It computes a shared
+out-of-sample window while preserving each exchange's own sessions and currency.
+
 See [the research plan](docs/research-plan.md) for methodology and upcoming work.
 

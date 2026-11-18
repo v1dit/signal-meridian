@@ -16,14 +16,16 @@
   mention counts, with duplicate handling and capture-aware availability.
 - Exchange session calendar validation for imported data, with exact closes,
   missing-session detection, and local-date train/test splits.
+- US–India report comparison with matched rule settings, a shared test window,
+  source-ledger hashes, local-currency metrics, and an offline dashboard.
 
 ## Next valuable work
 
-1. Build a comparable US–India research workflow with separate manifests,
-   currencies, and common evaluation windows.
-2. Add walk-forward evaluation, sensitivity analyses, and stronger baselines.
-3. Add live provider adapters only after checking current APIs, terms, credentials, and rate limits.
-4. Add AWS infrastructure only after an account, region, and cost budget are provided.
-5. Verify the exact Vibe-Trading upstream before proposing patches.
+1. Add walk-forward evaluation, sensitivity analyses, and stronger baselines.
+2. Add live provider adapters only after checking current APIs, terms,
+   credentials, and rate limits.
+3. Add AWS infrastructure only after an account, region, and cost budget are
+   provided.
+4. Verify the exact Vibe-Trading upstream before proposing patches.
 
 The current sample is synthetic. Generated data and reports are intentionally excluded from Git. Any research result on real data needs source provenance, adjusted prices, survivorship checks, and an immutable test split.
