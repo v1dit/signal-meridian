@@ -15,6 +15,7 @@ class ProvenanceTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         root = Path(self.temp.name)
         self.market = root / "market.csv"
+        self.calendar = root / "calendar.csv"
         self.observations = root / "observations.csv"
         self.manifest_path = root / "manifest.json"
         self.output = root / "report"
@@ -31,14 +32,20 @@ class ProvenanceTests(unittest.TestCase):
                 for day in range(5, 14)
             ), encoding="utf-8"
         )
+        self.calendar.write_text(
+            "exchange,session_date,close_at\n" + "".join(
+                f"XTEST,2026-01-{day:02d},2026-01-{day:02d}T21:00:00Z\n"
+                for day in range(5, 14)
+            ), encoding="utf-8"
+        )
         self.manifest = {
-            "schema_version": 1,
+            "schema_version": 2,
             "market": {
                 "provider": "Example adjusted-price export",
                 "retrieved_at": "2026-01-20T00:00:00Z",
                 "license_or_terms": "Example internal research agreement",
                 "sha256": sha256_file(self.market),
-                "exchange": "XNYS",
+                "exchange": "XTEST",
                 "currency": "USD",
                 "price_basis": "adjusted_close",
             },
@@ -49,6 +56,14 @@ class ProvenanceTests(unittest.TestCase):
                 "sha256": sha256_file(self.observations),
                 "availability_basis": "captured_at",
             },
+            "calendar": {
+                "provider": "Example session schedule",
+                "retrieved_at": "2026-01-20T00:00:00Z",
+                "license_or_terms": "Example internal research agreement",
+                "sha256": sha256_file(self.calendar),
+                "exchange": "XTEST",
+                "timezone": "UTC",
+            },
         }
         self.save_manifest()
 
@@ -57,31 +72,32 @@ class ProvenanceTests(unittest.TestCase):
 
     def test_valid_manifest_binds_exact_files(self):
         loaded = load_manifest(self.manifest_path, market_path=self.market,
-                               observations_path=self.observations)
-        self.assertEqual(loaded["market"]["exchange"], "XNYS")
+                               observations_path=self.observations, calendar_path=self.calendar)
+        self.assertEqual(loaded["market"]["exchange"], "XTEST")
         self.observations.write_text(self.observations.read_text() + "\n", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "SHA-256 does not match"):
             load_manifest(self.manifest_path, market_path=self.market,
-                          observations_path=self.observations)
+                          observations_path=self.observations, calendar_path=self.calendar)
 
     def test_rejects_unadjusted_prices_and_assumed_availability(self):
         self.manifest["market"]["price_basis"] = "raw_close"
         self.save_manifest()
         with self.assertRaisesRegex(ValueError, "adjusted_close"):
             load_manifest(self.manifest_path, market_path=self.market,
-                          observations_path=self.observations)
+                          observations_path=self.observations, calendar_path=self.calendar)
         self.manifest["market"]["price_basis"] = "adjusted_close"
         self.manifest["observations"]["availability_basis"] = "assumed"
         self.save_manifest()
         with self.assertRaisesRegex(ValueError, "availability_basis"):
             load_manifest(self.manifest_path, market_path=self.market,
-                          observations_path=self.observations)
+                          observations_path=self.observations, calendar_path=self.calendar)
 
     def test_real_data_cli_records_manifest_in_report(self):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(main([
                 "run", "--market", str(self.market),
                 "--observations", str(self.observations),
+                "--calendar", str(self.calendar),
                 "--manifest", str(self.manifest_path),
                 "--symbol", "ABC", "--source", "trends", "--metric", "interest",
                 "--history", "2", "--test-start", "2026-01-10",

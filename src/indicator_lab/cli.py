@@ -5,6 +5,7 @@ from datetime import date
 from pathlib import Path
 
 from .backtest import run_backtest
+from .calendar import load_calendar, validate_market_calendar
 from .demo import write_demo_data
 from .io import load_market, load_observations
 from .provenance import load_manifest
@@ -49,6 +50,8 @@ def main(argv: list[str] | None = None) -> int:
     run = commands.add_parser("run", help="run on supplied market and observation CSVs")
     run.add_argument("--market", type=Path, required=True)
     run.add_argument("--observations", type=Path, required=True)
+    run.add_argument("--calendar", type=Path, required=True,
+                     help="exchange sessions with exact close timestamps")
     run.add_argument("--manifest", type=Path, required=True,
                      help="JSON provenance manifest with exact CSV SHA-256 hashes")
     _add_research_options(run)
@@ -92,17 +95,23 @@ def main(argv: list[str] | None = None) -> int:
         else:
             market_path, observations_path = args.market, args.observations
         provenance = (load_manifest(args.manifest, market_path=market_path,
-                                    observations_path=observations_path)
+                                    observations_path=observations_path,
+                                    calendar_path=args.calendar)
                       if args.command == "run" else None)
         bars = load_market(market_path)
         observations = load_observations(observations_path)
+        session_dates = None
+        if args.command == "run":
+            sessions = load_calendar(args.calendar, exchange=provenance["calendar"]["exchange"],
+                                     timezone=provenance["calendar"]["timezone"])
+            session_dates = validate_market_calendar(bars, sessions, symbol=args.symbol)
         signals = build_spike_signals(
             bars, observations, symbol=args.symbol, source=args.source,
             metric=args.metric, history=args.history, max_age_days=args.max_age_days,
         )
         rows = run_backtest(
             bars, signals, symbol=args.symbol, test_start=args.test_start,
-            threshold=args.threshold, cost_bps=args.cost_bps,
+            threshold=args.threshold, cost_bps=args.cost_bps, session_dates=session_dates,
         )
         if not any(row.split == "train" for row in rows) or not any(row.split == "test" for row in rows):
             raise ValueError("test-start must leave at least one train and one test period")

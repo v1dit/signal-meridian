@@ -75,6 +75,8 @@ def write_report(
         if synthetic else
         f"Market: {escape(provenance['market']['provider'])} ({escape(provenance['market']['exchange'])}, "
         f"{escape(provenance['market']['currency'])}, adjusted close). "
+        f"Sessions: {escape(provenance['calendar']['provider'])} "
+        f"({escape(provenance['calendar']['timezone'])}). "
         f"Alternative data: {escape(provenance['observations']['provider'])}; "
         f"availability based on {escape(provenance['observations']['availability_basis'].replace('_', ' '))}. "
         "The manifest binds both source files by SHA-256. Verify source claims, corporate actions, and survivorship before interpreting results."
@@ -90,7 +92,7 @@ def write_report(
                 f"<td>{_number(item['sharpe'])}</td><td>{_percent(item['max_drawdown'])}</td></tr>"
             )
     recent_rows = "".join(
-        f"<tr><td>{row.executed_at.date()}</td><td>{row.split.title()}</td>"
+        f"<tr><td>{row.session_date}</td><td>{row.split.title()}</td>"
         f"<td>{row.position}</td><td>{row.score:+.2f}</td>"
         f"<td>{_percent(row.net_return)}</td><td>{_percent(row.benchmark_return)}</td></tr>"
         for row in rows[-12:]
@@ -140,7 +142,7 @@ table {{ border-collapse:collapse;width:100%;font:13px ui-monospace,SFMono-Regul
 <div class="kpi"><span class="label">Trade cost</span><b>{cost_bps:.0f} bp</b><small>Per position change</small></div></div></section>
 <section class="chart-wrap"><div class="chart-top"><div><div class="label">01 / Full-sample equity trajectory</div><h2>Strategy versus market</h2></div><div class="legend"><span><i></i>Signal strategy</span><span><i class="benchmark"></i>Buy and hold</span></div></div>
 <svg viewBox="-5 -5 950 280" role="img" aria-label="Cumulative equity for strategy and benchmark"><path d="M 0 270 H 940" stroke="#bcc8bd" stroke-width="1" fill="none"/><path d="{chart_path(benchmark)}" stroke="#0d746a" stroke-width="2.5" fill="none"/><path d="{chart_path(strategy)}" stroke="#d44b32" stroke-width="3.2" fill="none"/></svg>
-<div class="chart-caption"><span>{rows[0].executed_at.date()}</span><span>Starts at 1.00 · both curves use one scale</span><span>{rows[-1].period_end.date()}</span></div></section>
+<div class="chart-caption"><span>{rows[0].session_date}</span><span>Starts at 1.00 · both curves use one scale</span><span>{rows[-1].period_end_session_date}</span></div></section>
 <section class="grid"><div class="method"><div class="label">02 / Method</div><h2>One clock for every claim.</h2><ol>
 <li><span>01</span>Use only source records with an availability time at or before the market close.</li>
 <li><span>02</span>Score the latest value against {history} earlier values. The latest value never enters its own baseline.</li>

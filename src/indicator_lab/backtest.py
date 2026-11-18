@@ -1,6 +1,6 @@
 """Conservative daily close-to-close backtesting with an execution lag."""
 
-from datetime import date
+from datetime import date, datetime
 
 from .models import BacktestRow, MarketBar, Signal
 
@@ -13,6 +13,7 @@ def run_backtest(
     test_start: date,
     threshold: float = 1.0,
     cost_bps: float = 10.0,
+    session_dates: dict[datetime, date] | None = None,
 ) -> list[BacktestRow]:
     """Use a signal at close i to trade at close i+1 and earn i+1→i+2.
 
@@ -27,6 +28,8 @@ def run_backtest(
         raise ValueError("at least three market bars are required")
     if len({bar.close_at for bar in selected}) != len(selected):
         raise ValueError("duplicate market bar close times")
+    if session_dates is not None and any(bar.close_at not in session_dates for bar in selected):
+        raise ValueError("session dates do not cover every market bar")
     signal_by_decision = {signal.decision_at: signal for signal in signals if signal.symbol == symbol}
     if not signal_by_decision:
         raise ValueError("no signals for the selected symbol")
@@ -47,20 +50,25 @@ def run_backtest(
         if signal is not None and signal.available_at > decision.close_at:
             raise ValueError("signal contains future information")
         position = int(signal is not None and signal.score >= threshold)
+        session_date = (session_dates[execution.close_at] if session_dates is not None
+                        else execution.close_at.date())
         market_return = end.close / execution.close - 1.0
         cost = abs(position - previous_position) * cost_bps / 10_000.0
         rows.append(BacktestRow(
             symbol=symbol,
             decision_at=decision.close_at,
             executed_at=execution.close_at,
+            session_date=session_date,
             period_end=end.close_at,
+            period_end_session_date=(session_dates[end.close_at] if session_dates is not None
+                                     else end.close_at.date()),
             score=signal.score if signal else 0.0,
             position=position,
             gross_return=position * market_return,
             trading_cost=cost,
             net_return=position * market_return - cost,
             benchmark_return=market_return,
-            split="test" if execution.close_at.date() >= test_start else "train",
+            split="test" if session_date >= test_start else "train",
         ))
         previous_position = position
     return rows

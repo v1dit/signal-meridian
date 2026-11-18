@@ -1,7 +1,7 @@
 """Validated records shared by the import, signal, and backtest stages."""
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from math import isfinite
 
 
@@ -67,7 +67,9 @@ class BacktestRow:
     symbol: str
     decision_at: datetime
     executed_at: datetime
+    session_date: date
     period_end: datetime
+    period_end_session_date: date
     score: float
     position: int
     gross_return: float

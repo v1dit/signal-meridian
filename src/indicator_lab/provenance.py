@@ -23,15 +23,16 @@ def _required_text(section: dict, key: str, label: str) -> str:
 
 
 def load_manifest(path: str | Path, *, market_path: str | Path,
-                  observations_path: str | Path) -> dict:
+                  observations_path: str | Path, calendar_path: str | Path) -> dict:
     """Validate a provenance manifest and bind it to the exact CSV bytes used."""
     try:
         manifest = json.loads(Path(path).read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
         raise ValueError(f"invalid manifest JSON: {exc}") from exc
-    if not isinstance(manifest, dict) or manifest.get("schema_version") != 1:
-        raise ValueError("manifest.schema_version must be 1")
-    for label, file_path in (("market", market_path), ("observations", observations_path)):
+    if not isinstance(manifest, dict) or manifest.get("schema_version") != 2:
+        raise ValueError("manifest.schema_version must be 2; add a verified exchange calendar")
+    for label, file_path in (("market", market_path), ("observations", observations_path),
+                             ("calendar", calendar_path)):
         section = manifest.get(label)
         if not isinstance(section, dict):
             raise ValueError(f"manifest.{label} must be an object")
@@ -45,10 +46,15 @@ def load_manifest(path: str | Path, *, market_path: str | Path,
             raise ValueError(f"{label} CSV SHA-256 does not match manifest")
     market = manifest["market"]
     observations = manifest["observations"]
+    calendar = manifest["calendar"]
     for field in ("exchange", "currency", "price_basis"):
         _required_text(market, field, "market")
     if market["price_basis"] != "adjusted_close":
         raise ValueError("market.price_basis must be adjusted_close for a research report")
+    for field in ("exchange", "timezone"):
+        _required_text(calendar, field, "calendar")
+    if calendar["exchange"] != market["exchange"]:
+        raise ValueError("calendar.exchange must match market.exchange")
     basis = _required_text(observations, "availability_basis", "observations")
     if basis not in {"provider_timestamp", "captured_at"}:
         raise ValueError("observations.availability_basis must be provider_timestamp or captured_at")
