@@ -20,10 +20,12 @@
   source-ledger hashes, local-currency metrics, and an offline dashboard.
 - Expanding-window walk-forward threshold selection with completed-return
   cutoffs, fold transition costs, and auditable JSON/CSV output.
+- Point-in-time price-momentum baseline aligned with signal periods and charged
+  the same execution lag and position-change costs.
 
 ## Next valuable work
 
-1. Add sensitivity analyses and stronger baselines for signal credibility.
+1. Add prespecified parameter and cost sensitivity analysis for signal credibility.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are

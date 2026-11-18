@@ -70,5 +70,8 @@ For repeated past-only threshold selection, use the
 [walk-forward workflow](docs/walk-forward.md). The synthetic demo runs without
 credentials; imported-data runs use the same manifest and calendar checks.
 
+Ordinary reports also include a [price-momentum baseline](docs/baselines.md)
+on the same return windows and a buy-and-hold benchmark.
+
 See [the research plan](docs/research-plan.md) for methodology and upcoming work.
 
