@@ -8,6 +8,7 @@ from .backtest import run_backtest
 from .demo import write_demo_data
 from .io import load_market, load_observations
 from .provenance import load_manifest
+from .reddit import convert_reddit_capture
 from .report import write_report
 from .signals import build_spike_signals
 from .trends import convert_trends_export
@@ -61,6 +62,11 @@ def main(argv: list[str] | None = None) -> int:
                         help="IANA zone used to interpret export period labels")
     trends.add_argument("--value-column", help="exact column name when export has multiple series")
     trends.add_argument("--metric", default="search_interest")
+    reddit = commands.add_parser("reddit-import", help="convert an authorized Reddit JSONL capture")
+    reddit.add_argument("--input", type=Path, required=True)
+    reddit.add_argument("--mapping", type=Path, required=True,
+                        help="explicit company alias mapping JSON")
+    reddit.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
         if args.command == "trends-import":
@@ -73,6 +79,13 @@ def main(argv: list[str] | None = None) -> int:
             print(args.out.with_suffix(".metadata.json").resolve())
             print(f"Converted {metadata['completed_periods']} completed periods; "
                   f"skipped {metadata['skipped_incomplete_periods']} incomplete periods")
+            return 0
+        if args.command == "reddit-import":
+            metadata = convert_reddit_capture(args.input, args.mapping, args.out)
+            print(args.out.resolve())
+            print(args.out.with_suffix(".metadata.json").resolve())
+            print(f"Converted {metadata['unique_records']} unique records into "
+                  f"{metadata['completed_symbol_days']} completed symbol-days")
             return 0
         if args.command == "demo":
             market_path, observations_path = write_demo_data(args.data_dir)
