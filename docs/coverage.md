@@ -1,0 +1,38 @@
+# Source coverage and missingness
+
+Each ordinary `run` or `demo` report now contains `coverage.csv` and a
+coverage section in `summary.json` and the offline dashboard. This shows when
+the selected symbol, source, and metric could actually produce a signal.
+It does not infer how many posts or searches happened outside the supplied
+capture. For sampled Reddit data, "no observation" means no usable row in the
+local input, not zero discussion on Reddit.
+
+The ledger covers every market decision close for which a next-close fill and
+a later return interval exist. At each decision, it considers only source
+values with `available_at` at or before that close. The status is one of:
+
+| Status | Meaning |
+| --- | --- |
+| `no_observation` | No source row was available yet. |
+| `insufficient_history` | At least one row was available, but not more than the configured history length. |
+| `stale` | Enough rows were available, but the latest available value was older than `max_age_days`. |
+| `usable` | Enough rows were available and the latest value was fresh enough to score. |
+
+`coverage.csv` records decision and execution timestamps, the exchange-local
+execution session date, train/test split, status, number of values available,
+and the latest row's observed and available timestamps and age. `summary.json`
+records status counts and usable share for all, train, and test decisions, plus
+a SHA-256 digest of the coverage ledger. An empty split has a null share.
+
+Coverage includes the history warm-up before the first signal. The return
+ledger and benchmark begin at the first usable signal, so their period count
+can be smaller than the number of candidate decisions shown here. After that
+start, a stale or absent signal moves the strategy to cash at the next
+executable close. The train/test split is based on the execution session date,
+not the source's observed date or its UTC calendar date.
+
+Coverage is a diagnostic, not a pass/fail threshold. A test result with sparse
+or uneven coverage can be misleading even when the timing and arithmetic are
+correct. Review capture gaps, mapping, and source representativeness before
+interpreting imported-data returns. Synthetic coverage only verifies the
+pipeline's behavior.

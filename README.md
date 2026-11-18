@@ -77,5 +77,8 @@ Use the [sensitivity workflow](docs/sensitivity.md) to report a prespecified
 grid of signal history, threshold, and trading costs over matched train and
 test return windows. It reports every scenario without choosing a test winner.
 
+Ordinary reports include [source coverage diagnostics](docs/coverage.md) for
+every executable decision, including signal warm-up and stale-data periods.
+
 See [the research plan](docs/research-plan.md) for methodology and upcoming work.
 

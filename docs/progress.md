@@ -24,11 +24,13 @@
   the same execution lag and position-change costs.
 - Prespecified history, threshold, and cost sensitivity grid with common
   executable periods, train/test metrics, and hash-bound CSV/JSON outputs.
+- Point-in-time source coverage by executable session, including warm-up,
+  stale, and absent observations, with a hash-bound ledger and dashboard view.
 
 ## Next valuable work
 
-1. Add data-coverage and missingness diagnostics so reports show where each
-   source was and was not usable.
+1. Carry source coverage into cross-market comparisons and support diagnostics
+   when an imported source never produces a signal.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are
