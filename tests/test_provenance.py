@@ -122,6 +122,25 @@ class ProvenanceTests(unittest.TestCase):
         self.assertFalse(payload["synthetic"])
         self.assertEqual(payload["provenance"], self.manifest)
 
+    def test_sensitivity_imported_path_requires_split_and_records_provenance(self):
+        arguments = [
+            "sensitivity", "--market", str(self.market),
+            "--observations", str(self.observations),
+            "--calendar", str(self.calendar), "--manifest", str(self.manifest_path),
+            "--symbol", "ABC", "--source", "trends", "--metric", "interest",
+            "--histories", "2,3", "--thresholds", "0,1", "--costs-bps", "0,10",
+            "--out", str(self.output),
+        ]
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                main(arguments)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(arguments + ["--test-start", "2026-01-10"]), 0)
+        payload = json.loads((self.output / "sensitivity.json").read_text())
+        self.assertFalse(payload["synthetic"])
+        self.assertEqual(payload["provenance"], self.manifest)
+        self.assertEqual(payload["grid_count"], 8)
+
 
 if __name__ == "__main__":
     unittest.main()

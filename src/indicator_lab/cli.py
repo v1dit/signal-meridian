@@ -13,6 +13,7 @@ from .io import load_market, load_observations
 from .provenance import load_manifest
 from .reddit import convert_reddit_capture
 from .report import write_report
+from .sensitivity import run_sensitivity, write_sensitivity
 from .signals import build_spike_signals
 from .trends import convert_trends_export
 from .walkforward import run_walk_forward, write_walk_forward
@@ -66,6 +67,22 @@ def _add_walk_forward_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--out", type=Path, default=Path("reports/generated/walk-forward"))
 
 
+def _add_sensitivity_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--symbol", default="DEMO")
+    parser.add_argument("--source", default="trends")
+    parser.add_argument("--metric", default="search_interest")
+    parser.add_argument("--max-age-days", type=int, default=7)
+    parser.add_argument("--histories", default="10,20,30",
+                        help="comma-separated spike history lengths fixed before testing")
+    parser.add_argument("--thresholds", default="0,0.5,1,1.5,2",
+                        help="comma-separated score thresholds fixed before testing")
+    parser.add_argument("--costs-bps", default="0,10,25",
+                        help="comma-separated one-way position-change costs in basis points")
+    parser.add_argument("--test-start", type=date.fromisoformat,
+                        help="first out-of-sample exchange session date; required for imported data")
+    parser.add_argument("--out", type=Path, default=Path("reports/generated/sensitivity"))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="indicator-lab", description="Point-in-time signal research")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -108,6 +125,15 @@ def main(argv: list[str] | None = None) -> int:
     walk_demo = commands.add_parser("walk-forward-demo", help="run walk-forward on synthetic data")
     walk_demo.add_argument("--data-dir", type=Path, default=Path("data/processed/demo"))
     _add_walk_forward_options(walk_demo)
+    sensitivity = commands.add_parser("sensitivity", help="stress a prespecified grid on imported data")
+    sensitivity.add_argument("--market", type=Path, required=True)
+    sensitivity.add_argument("--observations", type=Path, required=True)
+    sensitivity.add_argument("--calendar", type=Path, required=True)
+    sensitivity.add_argument("--manifest", type=Path, required=True)
+    _add_sensitivity_options(sensitivity)
+    sensitivity_demo = commands.add_parser("sensitivity-demo", help="stress a synthetic grid")
+    sensitivity_demo.add_argument("--data-dir", type=Path, default=Path("data/processed/demo"))
+    _add_sensitivity_options(sensitivity_demo)
     args = parser.parse_args(argv)
     try:
         if args.command == "trends-import":
@@ -130,6 +156,38 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "compare":
             for output in compare_reports(args.us, args.india, args.out):
+                print(output.resolve())
+            return 0
+        if args.command in {"sensitivity", "sensitivity-demo"}:
+            synthetic = args.command == "sensitivity-demo"
+            if synthetic:
+                market_path, observations_path = write_demo_data(args.data_dir)
+                provenance, session_dates = None, None
+            else:
+                if args.test_start is None:
+                    raise ValueError("--test-start is required for imported-data sensitivity")
+                market_path, observations_path = args.market, args.observations
+                provenance = load_manifest(args.manifest, market_path=market_path,
+                                           observations_path=observations_path,
+                                           calendar_path=args.calendar)
+            bars = load_market(market_path)
+            observations = load_observations(observations_path)
+            if not synthetic:
+                sessions = load_calendar(args.calendar,
+                                         exchange=provenance["calendar"]["exchange"],
+                                         timezone=provenance["calendar"]["timezone"])
+                session_dates = validate_market_calendar(bars, sessions, symbol=args.symbol)
+            result = run_sensitivity(
+                bars, observations, symbol=args.symbol, source=args.source,
+                metric=args.metric,
+                test_start=args.test_start or date(2024, 7, 1),
+                histories=[int(value.strip()) for value in args.histories.split(",")],
+                thresholds=[float(value.strip()) for value in args.thresholds.split(",")],
+                costs_bps=[float(value.strip()) for value in args.costs_bps.split(",")],
+                max_age_days=args.max_age_days, session_dates=session_dates,
+            )
+            for output in write_sensitivity(result, args.out, provenance=provenance,
+                                            synthetic=synthetic):
                 print(output.resolve())
             return 0
         if args.command in {"walk-forward", "walk-forward-demo"}:
