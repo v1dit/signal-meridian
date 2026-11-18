@@ -104,6 +104,8 @@ class EndToEndTests(unittest.TestCase):
             self.assertTrue(summary["config"]["synthetic"])
             self.assertEqual(summary["periods_sha256"], sha256_file(output / "periods.csv"))
             self.assertGreater(summary["metrics"]["test"]["strategy"]["periods"], 0)
+            self.assertEqual(summary["metrics"]["test"]["momentum"]["periods"],
+                             summary["metrics"]["test"]["strategy"]["periods"])
             self.assertIn("SYNTHETIC DEMO", (output / "index.html").read_text())
             self.assertTrue((output / "periods.csv").exists())
 

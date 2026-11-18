@@ -5,6 +5,7 @@ from datetime import date
 from pathlib import Path
 
 from .backtest import run_backtest
+from .baselines import aligned_momentum_returns
 from .calendar import load_calendar, validate_market_calendar
 from .compare import compare_reports
 from .demo import write_demo_data
@@ -46,6 +47,7 @@ def _add_research_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--max-age-days", type=int, default=7)
     parser.add_argument("--threshold", type=float, default=1.0)
     parser.add_argument("--cost-bps", type=_nonnegative_float, default=10.0)
+    parser.add_argument("--momentum-lookback", type=_at_least_one_int, default=5)
     parser.add_argument("--test-start", type=date.fromisoformat, default=date(2024, 7, 1))
     parser.add_argument("--out", type=Path, default=Path("reports/generated"))
 
@@ -188,12 +190,18 @@ def main(argv: list[str] | None = None) -> int:
         )
         if not any(row.split == "train" for row in rows) or not any(row.split == "test" for row in rows):
             raise ValueError("test-start must leave at least one train and one test period")
+        momentum_returns = aligned_momentum_returns(
+            bars, rows, symbol=args.symbol, lookback=args.momentum_lookback,
+            cost_bps=args.cost_bps, session_dates=session_dates,
+        )
         outputs = write_report(
             rows, args.out, source=args.source, metric=args.metric,
             test_start=args.test_start, threshold=args.threshold,
             history=args.history, max_age_days=args.max_age_days, cost_bps=args.cost_bps,
             synthetic=args.command == "demo",
             provenance=provenance,
+            momentum_returns=momentum_returns,
+            momentum_lookback=args.momentum_lookback,
         )
     except (OSError, ValueError) as exc:
         parser.error(str(exc))

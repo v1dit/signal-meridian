@@ -10,7 +10,7 @@ from pathlib import Path
 from .metrics import series_metrics
 from .provenance import sha256_file
 
-MATCHED_SETTINGS = ("source", "metric", "history", "max_age_days", "threshold",
+MATCHED_SETTINGS = ("source", "metric", "history", "max_age_days", "momentum_lookback", "threshold",
                     "cost_bps", "test_start", "execution")
 REQUIRED_PERIOD_COLUMNS = {"symbol", "split", "session_date", "period_end_session_date",
                            "net_return", "benchmark_return"}

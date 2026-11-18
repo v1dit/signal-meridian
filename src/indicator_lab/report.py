@@ -7,7 +7,7 @@ from datetime import date
 from html import escape
 from pathlib import Path
 
-from .metrics import equity_curve, summarize
+from .metrics import equity_curve, series_metrics, summarize
 from .models import BacktestRow
 from .provenance import sha256_file
 
@@ -33,17 +33,27 @@ def write_report(
     cost_bps: float,
     synthetic: bool = False,
     provenance: dict | None = None,
+    momentum_returns: list[float] | None = None,
+    momentum_lookback: int | None = None,
 ) -> tuple[Path, Path, Path]:
     if not rows:
         raise ValueError("cannot report an empty backtest")
     if not synthetic and provenance is None:
         raise ValueError("imported-data reports require a provenance manifest")
+    if momentum_returns is not None and (len(momentum_returns) != len(rows) or momentum_lookback is None):
+        raise ValueError("momentum returns must align with all report periods and name a lookback")
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     summary = summarize(rows)
+    if momentum_returns is not None:
+        for split in ("all", "train", "test"):
+            selected = [value for row, value in zip(rows, momentum_returns)
+                        if split == "all" or row.split == split]
+            summary[split]["momentum"] = series_metrics(selected)
     config = {"symbol": rows[0].symbol, "source": source, "metric": metric,
               "test_start": test_start.isoformat(), "threshold": threshold,
               "history": history, "max_age_days": max_age_days,
+              "momentum_lookback": momentum_lookback,
               "cost_bps": cost_bps, "synthetic": synthetic,
               "execution": "decision at close i; fill at close i+1; earn close i+1 to close i+2"}
     json_path = directory / "summary.json"
@@ -87,10 +97,13 @@ def write_report(
     )
     table_rows = []
     for split in ("train", "test"):
-        for name in ("strategy", "benchmark"):
+        for name in ("strategy", "benchmark", "momentum"):
+            if name not in summary[split]:
+                continue
             item = summary[split][name]
+            display_name = "Price momentum" if name == "momentum" else name.title()
             table_rows.append(
-                f"<tr><td>{split.title()}</td><td>{name.title()}</td>"
+                f"<tr><td>{split.title()}</td><td>{display_name}</td>"
                 f"<td>{item['periods']}</td><td>{_percent(item['total_return'])}</td>"
                 f"<td>{_percent(item['annualized_volatility'])}</td>"
                 f"<td>{_number(item['sharpe'])}</td><td>{_percent(item['max_drawdown'])}</td></tr>"
@@ -153,7 +166,7 @@ table {{ border-collapse:collapse;width:100%;font:13px ui-monospace,SFMono-Regul
 <li><span>03</span>Enter at the next market close when the score reaches {threshold:.2f}; otherwise hold cash.</li>
 <li><span>04</span>Deduct {cost_bps:.0f} basis points for each position change and compare identical return windows.</li></ol></div>
 <aside class="notes"><div class="label">Interpretation</div><h2>Read the test first.</h2><p>Training results help diagnose the method. They do not establish predictive power. A useful result can be negative if the signal fails under realistic timing and costs.</p><p>{provenance_note}</p></aside></section>
-<section class="rule" style="margin-top:55px"><div class="section-head"><h2>Performance ledger</h2><div class="eyebrow">252 sessions / year for annualized statistics</div></div><div class="table-scroll"><table><thead><tr><th>Split</th><th>Series</th><th>Periods</th><th>Total return</th><th>Volatility</th><th>Sharpe</th><th>Max drawdown</th></tr></thead><tbody>{''.join(table_rows)}</tbody></table></div></section>
+<section class="rule" style="margin-top:55px"><div class="section-head"><h2>Performance ledger</h2><div class="eyebrow">252 sessions / year for annualized statistics</div></div><div class="table-scroll"><table><thead><tr><th>Split</th><th>Series</th><th>Periods</th><th>Total return</th><th>Volatility</th><th>Sharpe</th><th>Max drawdown</th></tr></thead><tbody>{''.join(table_rows)}</tbody></table></div>{f'<p class="eyebrow">Price momentum: long when the latest close is at least the close {momentum_lookback} sessions ago, with the same execution lag and costs.</p>' if momentum_returns is not None else ''}</section>
 <section class="rule" style="margin-top:55px"><div class="section-head"><h2>Recent periods</h2><div class="eyebrow">Last 12 executable intervals</div></div><div class="table-scroll"><table><thead><tr><th>Executed</th><th>Split</th><th>Position</th><th>Score</th><th>Net return</th><th>Benchmark</th></tr></thead><tbody>{recent_rows}</tbody></table></div></section>
 <footer><span>Indicator Lab · reproducible local report</span><span>Summary JSON and full period CSV accompany this page.</span></footer></div></body></html>""", encoding="utf-8")
     return json_path, csv_path, html_path
