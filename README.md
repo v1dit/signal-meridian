@@ -52,5 +52,9 @@ prices, and binds both CSV files by SHA-256. The program checks the declaration
 and hashes; it cannot independently prove a provider's adjustment or timestamp
 claims.
 
+For a Google Trends Explore CSV, use the conservative
+[Trends importer](docs/google-trends.md). It records the actual capture time as
+the availability time for every exported value.
+
 See [the research plan](docs/research-plan.md) for methodology and upcoming work.
 
