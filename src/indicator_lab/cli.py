@@ -7,6 +7,7 @@ from pathlib import Path
 from .backtest import run_backtest
 from .demo import write_demo_data
 from .io import load_market, load_observations
+from .provenance import load_manifest
 from .report import write_report
 from .signals import build_spike_signals
 
@@ -46,6 +47,8 @@ def main(argv: list[str] | None = None) -> int:
     run = commands.add_parser("run", help="run on supplied market and observation CSVs")
     run.add_argument("--market", type=Path, required=True)
     run.add_argument("--observations", type=Path, required=True)
+    run.add_argument("--manifest", type=Path, required=True,
+                     help="JSON provenance manifest with exact CSV SHA-256 hashes")
     _add_research_options(run)
     args = parser.parse_args(argv)
     try:
@@ -53,6 +56,9 @@ def main(argv: list[str] | None = None) -> int:
             market_path, observations_path = write_demo_data(args.data_dir)
         else:
             market_path, observations_path = args.market, args.observations
+        provenance = (load_manifest(args.manifest, market_path=market_path,
+                                    observations_path=observations_path)
+                      if args.command == "run" else None)
         bars = load_market(market_path)
         observations = load_observations(observations_path)
         signals = build_spike_signals(
@@ -70,6 +76,7 @@ def main(argv: list[str] | None = None) -> int:
             test_start=args.test_start, threshold=args.threshold,
             history=args.history, cost_bps=args.cost_bps,
             synthetic=args.command == "demo",
+            provenance=provenance,
         )
     except (OSError, ValueError) as exc:
         parser.error(str(exc))

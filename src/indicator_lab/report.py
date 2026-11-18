@@ -30,9 +30,12 @@ def write_report(
     history: int,
     cost_bps: float,
     synthetic: bool = False,
+    provenance: dict | None = None,
 ) -> tuple[Path, Path, Path]:
     if not rows:
         raise ValueError("cannot report an empty backtest")
+    if not synthetic and provenance is None:
+        raise ValueError("imported-data reports require a provenance manifest")
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     summary = summarize(rows)
@@ -43,7 +46,8 @@ def write_report(
     json_path = directory / "summary.json"
     csv_path = directory / "periods.csv"
     html_path = directory / "index.html"
-    json_path.write_text(json.dumps({"config": config, "metrics": summary,
+    json_path.write_text(json.dumps({"config": config, "provenance": provenance,
+                                    "metrics": summary,
                                     "periods": len(rows)}, indent=2) + "\n", encoding="utf-8")
     with csv_path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(asdict(rows[0])))
@@ -66,6 +70,15 @@ def write_report(
     test_strategy = summary["test"]["strategy"]
     test_benchmark = summary["test"]["benchmark"]
     sample_label = "SYNTHETIC DEMO · NOT INVESTMENT EVIDENCE" if synthetic else "IMPORTED DATA · VERIFY SOURCE PROVENANCE"
+    provenance_note = (
+        "This fixture is synthetic and has no real-world trading significance."
+        if synthetic else
+        f"Market: {escape(provenance['market']['provider'])} ({escape(provenance['market']['exchange'])}, "
+        f"{escape(provenance['market']['currency'])}, adjusted close). "
+        f"Alternative data: {escape(provenance['observations']['provider'])}; "
+        f"availability based on {escape(provenance['observations']['availability_basis'].replace('_', ' '))}. "
+        "The manifest binds both source files by SHA-256. Verify source claims, corporate actions, and survivorship before interpreting results."
+    )
     table_rows = []
     for split in ("train", "test"):
         for name in ("strategy", "benchmark"):
@@ -133,7 +146,7 @@ table {{ border-collapse:collapse;width:100%;font:13px ui-monospace,SFMono-Regul
 <li><span>02</span>Score the latest value against {history} earlier values. The latest value never enters its own baseline.</li>
 <li><span>03</span>Enter at the next market close when the score reaches {threshold:.2f}; otherwise hold cash.</li>
 <li><span>04</span>Deduct {cost_bps:.0f} basis points for each position change and compare identical return windows.</li></ol></div>
-<aside class="notes"><div class="label">Interpretation</div><h2>Read the test first.</h2><p>Training results help diagnose the method. They do not establish predictive power. A useful result can be negative if the signal fails under realistic timing and costs.</p><p>{'This fixture is synthetic and has no real-world trading significance.' if synthetic else 'Check source licensing, corporate actions, market calendars, and data revisions before using this as research evidence.'}</p></aside></section>
+<aside class="notes"><div class="label">Interpretation</div><h2>Read the test first.</h2><p>Training results help diagnose the method. They do not establish predictive power. A useful result can be negative if the signal fails under realistic timing and costs.</p><p>{provenance_note}</p></aside></section>
 <section class="rule" style="margin-top:55px"><div class="section-head"><h2>Performance ledger</h2><div class="eyebrow">252 sessions / year for annualized statistics</div></div><div class="table-scroll"><table><thead><tr><th>Split</th><th>Series</th><th>Periods</th><th>Total return</th><th>Volatility</th><th>Sharpe</th><th>Max drawdown</th></tr></thead><tbody>{''.join(table_rows)}</tbody></table></div></section>
 <section class="rule" style="margin-top:55px"><div class="section-head"><h2>Recent periods</h2><div class="eyebrow">Last 12 executable intervals</div></div><div class="table-scroll"><table><thead><tr><th>Executed</th><th>Split</th><th>Position</th><th>Score</th><th>Net return</th><th>Benchmark</th></tr></thead><tbody>{recent_rows}</tbody></table></div></section>
 <footer><span>Indicator Lab · reproducible local report</span><span>Summary JSON and full period CSV accompany this page.</span></footer></div></body></html>""", encoding="utf-8")
