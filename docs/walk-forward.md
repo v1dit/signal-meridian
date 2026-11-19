@@ -18,12 +18,21 @@ The command above generates synthetic inputs. For imported data, use
 fold settings. The imported-data path validates source hashes and the exchange
 calendar before evaluating.
 
+Use [a write-once experiment spec](experiment-spec.md) to record the exact
+source bytes, candidate grid, cost, and fold plan before evaluating imported
+data. The `walk-forward-spec-create` command does not calculate returns;
+`walk-forward --spec` checks the record before evaluating. The spec's local
+creation timestamp is an audit aid, not independent evidence that test outcomes
+were unseen when the plan was made.
+
 The output contains `walk-forward.json` and `walk-forward-periods.csv`. The
 JSON records each fold's threshold selection time, latest completed training
 return, chosen threshold, train score, test metrics, overall test metrics, and
 a SHA-256 digest of the period ledger. The first test fold starts in cash;
 subsequent folds carry the actual previous position and charge the correct
 cost when the threshold changes. A final incomplete test block is excluded.
+When supplied, the experiment spec and its exact digest are included in the
+JSON; otherwise `experiment_spec` is `null`.
 
 Choose the threshold grid, training length, test block length, source, and
 metric **before** examining test performance. Repeatedly changing these after

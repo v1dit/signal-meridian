@@ -63,5 +63,24 @@ file is write-once, and `sensitivity.json` records its exact digest and
 contents. A sensitivity report still evaluates every cell and selects no
 test winner.
 
-Walk-forward studies still need their candidate thresholds and fold choices
-recorded separately before inspecting their test outputs.
+For a walk-forward study, record the complete threshold grid and fold plan
+before reviewing any test folds:
+
+```sh
+PYTHONPATH=src python3 -m indicator_lab.cli walk-forward-spec-create \
+  --market data/raw/market.csv --observations data/raw/observations.csv \
+  --calendar data/raw/calendar.csv --manifest data/raw/manifest.json \
+  --symbol AAPL --source trends --metric search_interest \
+  --history 20 --max-age-days 7 --thresholds 0,0.5,1,1.5,2 \
+  --initial-train-periods 60 --test-periods-per-fold 20 --cost-bps 10 \
+  --spec-out experiments/aapl-trends-walk-forward-001.json
+```
+
+Pass the same inputs and settings to `walk-forward` with
+`--spec experiments/aapl-trends-walk-forward-001.json`. Candidate order is
+canonicalized, so `1,0` and `0,1` describe the same grid. A changed candidate,
+training length, test block length, cost, signal setting, or source file is
+rejected before results are calculated. `walk-forward.json` records the full
+spec and SHA-256 digest of the exact spec bytes. Imported walk-forward reports
+without an attached spec are possible for exploration and record `null` in
+`experiment_spec`.

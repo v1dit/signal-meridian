@@ -83,10 +83,10 @@ every executable decision, including signal warm-up and stale-data periods.
 Use `coverage` when an imported source has no usable signal and a backtest
 cannot run.
 
-For imported single-rule and sensitivity analyses, create an
+For imported single-rule, sensitivity, and walk-forward analyses, create an
 [experiment specification](docs/experiment-spec.md) before reviewing test
-outcomes. Pass it to `run --spec` or `sensitivity --spec` to check source
-hashes and settings.
+outcomes. Pass it to `run --spec`, `sensitivity --spec`, or
+`walk-forward --spec` to check source hashes and settings.
 
 See [the research plan](docs/research-plan.md) for methodology and upcoming work.
 

@@ -34,15 +34,15 @@
   exact source and manifest bytes to rule settings before backtesting.
 - Sensitivity experiment specifications that bind the full candidate history,
   threshold, and cost grid before any test grid is calculated.
+- Walk-forward experiment specifications that bind threshold candidates, fold
+  lengths, signal settings, costs, and exact inputs before evaluating any fold.
 
 ## Next valuable work
 
-1. Extend experiment specifications to walk-forward candidate thresholds and
-   fold settings.
-2. Add live provider adapters only after checking current APIs, terms,
+1. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
-3. Add AWS infrastructure only after an account, region, and cost budget are
+2. Add AWS infrastructure only after an account, region, and cost budget are
    provided.
-4. Verify the exact Vibe-Trading upstream before proposing patches.
+3. Verify the exact Vibe-Trading upstream before proposing patches.
 
 The current sample is synthetic. Generated data and reports are intentionally excluded from Git. Any research result on real data needs source provenance, adjusted prices, survivorship checks, and an immutable test split.
