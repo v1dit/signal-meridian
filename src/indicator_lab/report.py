@@ -37,11 +37,14 @@ def write_report(
     momentum_returns: list[float] | None = None,
     momentum_lookback: int | None = None,
     coverage: dict | None = None,
+    experiment_spec: dict | None = None,
 ) -> tuple[Path, ...]:
     if not rows:
         raise ValueError("cannot report an empty backtest")
     if not synthetic and provenance is None:
         raise ValueError("imported-data reports require a provenance manifest")
+    if synthetic and experiment_spec is not None:
+        raise ValueError("synthetic reports cannot attach an imported-data experiment spec")
     if momentum_returns is not None and (len(momentum_returns) != len(rows) or momentum_lookback is None):
         raise ValueError("momentum returns must align with all report periods and name a lookback")
     if coverage is not None:
@@ -77,7 +80,8 @@ def write_report(
             writer.writerow(asdict(row))
     payload = {"config": config, "provenance": provenance,
                "metrics": summary, "periods": len(rows),
-               "periods_sha256": sha256_file(csv_path)}
+               "periods_sha256": sha256_file(csv_path),
+               "experiment_spec": experiment_spec}
     if coverage is not None:
         payload["coverage"] = {"definition": coverage["definition"],
                                "summary": coverage["summary"],
@@ -110,6 +114,15 @@ def write_report(
         f"availability based on {escape(provenance['observations']['availability_basis'].replace('_', ' '))}. "
         "The manifest binds all three source files by SHA-256. Verify source claims, corporate actions, and survivorship before interpreting results."
     )
+    if not synthetic:
+        if experiment_spec is None:
+            provenance_note += " No experiment spec was attached to this report."
+        else:
+            provenance_note += (
+                f" Experiment spec SHA-256: {escape(experiment_spec['sha256'])}; "
+                f"recorded at {escape(experiment_spec['payload']['created_at'])}. "
+                "This file record cannot prove when outcomes were first inspected."
+            )
     table_rows = []
     for split in ("train", "test"):
         for name in ("strategy", "benchmark", "momentum"):
@@ -180,7 +193,7 @@ svg {{ display:block;width:100%;height:auto;overflow:visible;margin-top:30px }} 
 .grid {{ display:grid;grid-template-columns:1.3fr .7fr;gap:45px;margin-top:55px }} .method {{ border-top:1px solid var(--ink);padding-top:22px }}
 .method ol {{ list-style:none;padding:0;margin:20px 0 0 }} .method li {{ display:grid;grid-template-columns:35px 1fr;gap:10px;padding:13px 0;border-bottom:1px solid var(--line);font-size:16px;line-height:1.35 }}
 .method li span {{ color:var(--accent);font:600 12px ui-monospace,SFMono-Regular,monospace;padding-top:4px }}
-.notes {{ background:var(--ink);color:var(--paper);padding:28px }} .notes h2 {{ color:var(--paper) }} .notes p {{ color:#c5d0c8;line-height:1.5;font-size:15px }}
+.notes {{ background:var(--ink);color:var(--paper);padding:28px }} .notes h2 {{ color:var(--paper) }} .notes p {{ color:#c5d0c8;line-height:1.5;font-size:15px;overflow-wrap:anywhere }}
 table {{ border-collapse:collapse;width:100%;font:13px ui-monospace,SFMono-Regular,monospace }} th,td {{ padding:13px 10px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap }} th:first-child,td:first-child {{ padding-left:0 }} th {{ color:var(--muted) }}
 .table-scroll {{ overflow:auto }} footer {{ display:flex;justify-content:space-between;gap:20px;color:var(--muted);border-top:2px solid var(--ink);margin-top:55px;padding-top:18px }}
 .coverage-note {{ color:var(--muted);font-size:14px;line-height:1.5;max-width:800px;margin:15px 0 0 }}

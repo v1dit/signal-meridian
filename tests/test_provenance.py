@@ -3,9 +3,12 @@ import io
 import json
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 
 from indicator_lab.cli import main
+from indicator_lab.io import parse_timestamp
+from indicator_lab.protocol import create_run_spec, run_settings, verify_run_spec
 from indicator_lab.provenance import load_manifest, sha256_file
 
 
@@ -166,6 +169,83 @@ class ProvenanceTests(unittest.TestCase):
         self.assertEqual(payload["summary"]["all"]["statuses"]["usable"], 0)
         self.assertEqual(payload["ledger_sha256"], sha256_file(self.output / "coverage.csv"))
         self.assertIn("No usable signal decisions", (self.output / "index.html").read_text())
+
+    def test_run_spec_is_written_before_report_and_bound_to_settings(self):
+        spec_path = self.manifest_path.with_name("experiment-spec.json")
+        create = [
+            "spec-create", "--market", str(self.market),
+            "--observations", str(self.observations), "--calendar", str(self.calendar),
+            "--manifest", str(self.manifest_path), "--symbol", "ABC",
+            "--source", "trends", "--metric", "interest", "--history", "2",
+            "--test-start", "2026-01-10", "--spec-out", str(spec_path),
+        ]
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(create), 0)
+        self.assertFalse(self.output.exists())
+        spec = json.loads(spec_path.read_text())
+        self.assertEqual(spec["inputs"]["observations_sha256"], sha256_file(self.observations))
+        self.assertEqual(spec["settings"]["test_start"], "2026-01-10")
+        self.assertIsNotNone(parse_timestamp(spec["created_at"]).tzinfo)
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                main(create)
+        run = [
+            "run", "--market", str(self.market),
+            "--observations", str(self.observations), "--calendar", str(self.calendar),
+            "--manifest", str(self.manifest_path), "--symbol", "ABC",
+            "--source", "trends", "--metric", "interest", "--history", "2",
+            "--test-start", "2026-01-10", "--spec", str(spec_path),
+            "--out", str(self.output),
+        ]
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(run), 0)
+        report = json.loads((self.output / "summary.json").read_text())
+        self.assertEqual(report["experiment_spec"]["sha256"], sha256_file(spec_path))
+        self.assertEqual(report["experiment_spec"]["payload"], spec)
+        self.assertIn("Experiment spec SHA-256", (self.output / "index.html").read_text())
+
+    def test_run_spec_rejects_changed_settings_before_output(self):
+        spec_path = self.manifest_path.with_name("experiment-spec.json")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main([
+                "spec-create", "--market", str(self.market),
+                "--observations", str(self.observations), "--calendar", str(self.calendar),
+                "--manifest", str(self.manifest_path), "--symbol", "ABC",
+                "--source", "trends", "--metric", "interest", "--history", "2",
+                "--test-start", "2026-01-10", "--spec-out", str(spec_path),
+            ]), 0)
+        with contextlib.redirect_stderr(io.StringIO()) as errors:
+            with self.assertRaises(SystemExit):
+                main([
+                    "run", "--market", str(self.market),
+                    "--observations", str(self.observations), "--calendar", str(self.calendar),
+                    "--manifest", str(self.manifest_path), "--symbol", "ABC",
+                    "--source", "trends", "--metric", "interest", "--history", "2",
+                    "--threshold", "2", "--test-start", "2026-01-10",
+                    "--spec", str(spec_path), "--out", str(self.output),
+                ])
+        self.assertIn("settings do not match", errors.getvalue())
+        self.assertFalse(self.output.exists())
+
+    def test_run_spec_rejects_changed_inputs_even_with_updated_manifest(self):
+        settings = run_settings(
+            symbol="ABC", source="trends", metric="interest", history=2,
+            max_age_days=7, threshold=1.0, cost_bps=10.0,
+            momentum_lookback=5, test_start=date(2026, 1, 10),
+        )
+        spec_path = self.manifest_path.with_name("experiment-spec.json")
+        inputs = {"market_path": self.market, "observations_path": self.observations,
+                  "calendar_path": self.calendar, "manifest_path": self.manifest_path}
+        create_run_spec(spec_path, settings=settings, **inputs)
+        self.observations.write_text(self.observations.read_text() +
+                                     "trends,ABC,interest,2026-01-14T00:00:00Z,"
+                                     "2026-01-14T18:00:00Z,42\n")
+        self.manifest["observations"]["sha256"] = sha256_file(self.observations)
+        self.save_manifest()
+        load_manifest(self.manifest_path, market_path=self.market,
+                      observations_path=self.observations, calendar_path=self.calendar)
+        with self.assertRaisesRegex(ValueError, "input hashes do not match"):
+            verify_run_spec(spec_path, settings=settings, **inputs)
 
 
 if __name__ == "__main__":

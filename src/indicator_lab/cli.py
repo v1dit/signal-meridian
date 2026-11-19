@@ -11,6 +11,7 @@ from .compare import compare_reports
 from .coverage import analyze_coverage, write_coverage_diagnostic
 from .demo import write_demo_data
 from .io import load_market, load_observations
+from .protocol import create_run_spec, run_settings, verify_run_spec
 from .provenance import load_manifest
 from .reddit import convert_reddit_capture
 from .report import write_report
@@ -109,6 +110,23 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--manifest", type=Path, required=True,
                      help="JSON provenance manifest with exact CSV SHA-256 hashes")
     _add_research_options(run)
+    run.add_argument("--spec", type=Path,
+                     help="verify a previously written experiment spec before backtesting")
+    spec = commands.add_parser("spec-create", help="record run settings and input hashes without backtesting")
+    spec.add_argument("--market", type=Path, required=True)
+    spec.add_argument("--observations", type=Path, required=True)
+    spec.add_argument("--calendar", type=Path, required=True)
+    spec.add_argument("--manifest", type=Path, required=True)
+    spec.add_argument("--symbol", required=True)
+    spec.add_argument("--source", default="trends")
+    spec.add_argument("--metric", default="search_interest")
+    spec.add_argument("--history", type=_positive_int, default=20)
+    spec.add_argument("--max-age-days", type=int, default=7)
+    spec.add_argument("--threshold", type=float, default=1.0)
+    spec.add_argument("--cost-bps", type=_nonnegative_float, default=10.0)
+    spec.add_argument("--momentum-lookback", type=_at_least_one_int, default=5)
+    spec.add_argument("--test-start", type=date.fromisoformat, required=True)
+    spec.add_argument("--spec-out", type=Path, required=True)
     trends = commands.add_parser("trends-import", help="convert one captured Trends Explore CSV")
     trends.add_argument("--input", type=Path, required=True)
     trends.add_argument("--out", type=Path, required=True)
@@ -157,6 +175,20 @@ def main(argv: list[str] | None = None) -> int:
     _add_coverage_options(coverage_demo)
     args = parser.parse_args(argv)
     try:
+        if args.command == "spec-create":
+            settings = run_settings(
+                symbol=args.symbol, source=args.source, metric=args.metric,
+                history=args.history, max_age_days=args.max_age_days,
+                threshold=args.threshold, cost_bps=args.cost_bps,
+                momentum_lookback=args.momentum_lookback, test_start=args.test_start,
+            )
+            path = create_run_spec(
+                args.spec_out, market_path=args.market,
+                observations_path=args.observations, calendar_path=args.calendar,
+                manifest_path=args.manifest, settings=settings,
+            )
+            print(path.resolve())
+            return 0
         if args.command == "trends-import":
             metadata = convert_trends_export(
                 args.input, args.out, symbol=args.symbol,
@@ -289,6 +321,20 @@ def main(argv: list[str] | None = None) -> int:
                                     observations_path=observations_path,
                                     calendar_path=args.calendar)
                       if args.command == "run" else None)
+        experiment_spec = None
+        if args.command == "run":
+            settings = run_settings(
+                symbol=args.symbol, source=args.source, metric=args.metric,
+                history=args.history, max_age_days=args.max_age_days,
+                threshold=args.threshold, cost_bps=args.cost_bps,
+                momentum_lookback=args.momentum_lookback, test_start=args.test_start,
+            )
+            if args.spec is not None:
+                experiment_spec = verify_run_spec(
+                    args.spec, market_path=market_path,
+                    observations_path=observations_path, calendar_path=args.calendar,
+                    manifest_path=args.manifest, settings=settings,
+                )
         bars = load_market(market_path)
         observations = load_observations(observations_path)
         session_dates = None
@@ -324,6 +370,7 @@ def main(argv: list[str] | None = None) -> int:
             momentum_returns=momentum_returns,
             momentum_lookback=args.momentum_lookback,
             coverage=coverage,
+            experiment_spec=experiment_spec,
         )
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
