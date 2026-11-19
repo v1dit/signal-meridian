@@ -32,6 +32,12 @@ form on the old date**. The importer therefore sets every row's `available_at`
 to the actual capture time. This intentionally prevents a historical export
 from masquerading as a point-in-time trading history.
 
+The signal engine also measures freshness from the exported period end,
+not the capture timestamp. Capturing an old completed period today makes it
+available today, but does not make that measurement current. A single old
+export can therefore have no usable decisions under a short freshness limit;
+use `coverage` to inspect this before attempting a backtest.
+
 Do not concatenate exports from different windows and treat their 0–100 values
 as one comparable series. A valid longitudinal study needs a documented,
 consistently scaled provider feed or a carefully designed prospective capture

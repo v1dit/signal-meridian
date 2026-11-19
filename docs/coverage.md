@@ -34,12 +34,14 @@ values with `available_at` at or before that close. The status is one of:
 | --- | --- |
 | `no_observation` | No source row was available yet. |
 | `insufficient_history` | At least one row was available, but not more than the configured history length. |
-| `stale` | Enough rows were available, but the latest available value was older than `max_age_days`. |
+| `stale` | Enough rows were available, but the newest measured period ended more than `max_age_days` before the decision close. |
 | `usable` | Enough rows were available and the latest value was fresh enough to score. |
 
 `coverage.csv` records decision and execution timestamps, the exchange-local
 execution session date, train/test split, status, number of values available,
-and the latest row's observed and available timestamps and age. `summary.json`
+and the latest measured period's observed and available timestamps and age
+since `observed_at`. A newly captured old row cannot refresh the period's age.
+`summary.json`
 records status counts and usable share for all, train, and test decisions, plus
 a SHA-256 digest of the coverage ledger. An empty split has a null share.
 The standalone `coverage.json` stores the same status summary and ledger

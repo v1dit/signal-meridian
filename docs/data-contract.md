@@ -32,6 +32,15 @@ Columns: `source,symbol,metric,observed_at,available_at,value`.
 - `value` must be finite. The engine currently scores one numeric metric at a
   time for one symbol.
 
+At each decision, `available_at` decides which rows may enter the calculation.
+Among those rows, `observed_at` orders measured periods: the newest measured
+period is scored against preceding measured periods. A delayed older row may
+enter the historical baseline after it arrives, but cannot become the current
+value. `max_age_days` measures time since that current period's `observed_at`,
+so downloading an old period today does not make it fresh. Repeated rows for
+the same source, symbol, metric, and observed period are rejected; revisions
+need a separately designed vintage-aware data contract.
+
 Historical Google Trends exports can be normalized over the requested window,
 so exporting a series today does not establish that each historical value was
 available in that form on its historical date. Unless the provider documents a

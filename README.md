@@ -45,7 +45,8 @@ PYTHONPATH=src python3 -m indicator_lab.cli run \
 with a UTC offset. `available_at` is when the value could first be used, not
 merely the date it describes. Prices should be adjusted for corporate actions
 before running a serious study. The initial engine handles one symbol and one
-source metric per run.
+source metric per run. Signal freshness is measured from the observed period,
+while availability controls when its value may first be used.
 
 Imported-data runs require a [provenance manifest](docs/data-contract.md) and
 an [exchange session calendar](docs/calendar.md) that name the providers,

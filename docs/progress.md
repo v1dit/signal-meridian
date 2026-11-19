@@ -36,13 +36,19 @@
   threshold, and cost grid before any test grid is calculated.
 - Walk-forward experiment specifications that bind threshold candidates, fold
   lengths, signal settings, costs, and exact inputs before evaluating any fold.
+- As-of signal ordering by measured period, with freshness measured from the
+  period end, so delayed backfills and recently captured old values cannot
+  masquerade as the current observation. Reports and specs identify the new
+  signal policy.
 
 ## Next valuable work
 
-1. Add live provider adapters only after checking current APIs, terms,
+1. Add an offline walk-forward dashboard that shows each fold's threshold,
+   completed-training cutoff, test intervals, and synthetic/provenance status.
+2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
-2. Add AWS infrastructure only after an account, region, and cost budget are
+3. Add AWS infrastructure only after an account, region, and cost budget are
    provided.
-3. Verify the exact Vibe-Trading upstream before proposing patches.
+4. Verify the exact Vibe-Trading upstream before proposing patches.
 
 The current sample is synthetic. Generated data and reports are intentionally excluded from Git. Any research result on real data needs source provenance, adjusted prices, survivorship checks, and an immutable test split.

@@ -3,7 +3,7 @@
 Run the same indicator rule separately on a US stock and an Indian stock, using
 each exchange's own adjusted prices, session calendar, alternative-data
 observations, and provenance manifest. Keep the settings identical: source,
-metric, history, stale-data limit, threshold, cost, test start, and execution
+metric, signal policy, history, stale-data limit, threshold, cost, test start, and execution
 rule. A research report includes a SHA-256 digest of its period ledger.
 
 ```sh
@@ -44,8 +44,9 @@ status is tied to the UTC execution timestamp while the shared window uses
 each exchange's local session dates. A future `available_at` in a coverage
 row is rejected. The comparison records each source coverage digest.
 
-Two older reports without coverage still compare, but the dashboard marks
-coverage as not recorded. If only one report has coverage, rerun the other
+Two reports using the current signal policy can compare without coverage, but
+the dashboard marks coverage as not recorded. Reports from an older signal
+policy must be rerun. If only one report has coverage, rerun the other
 report before comparison. Counts describe available rows in the supplied
 captures, not completeness of either underlying platform.
 
