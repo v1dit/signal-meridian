@@ -14,11 +14,12 @@ from .walkforward import validated_thresholds
 
 def run_settings(*, symbol: str, source: str, metric: str, history: int,
                  max_age_days: int, threshold: float, cost_bps: float,
-                 momentum_lookback: int, test_start: date) -> dict:
+                 momentum_lookback: int, test_start: date,
+                 control_lag_sessions: int = 5) -> dict:
     if not symbol.strip() or not source.strip() or not metric.strip():
         raise ValueError("symbol, source, and metric must be nonempty")
-    if history < 2 or max_age_days < 0 or momentum_lookback < 1:
-        raise ValueError("invalid history, freshness limit, or momentum lookback")
+    if history < 2 or max_age_days < 0 or momentum_lookback < 1 or control_lag_sessions < 1:
+        raise ValueError("invalid history, freshness limit, momentum lookback, or control lag")
     if not isfinite(threshold) or not isfinite(cost_bps) or cost_bps < 0:
         raise ValueError("threshold and cost must be finite; cost must be nonnegative")
     return {"signal_policy": SIGNAL_POLICY,
@@ -26,6 +27,7 @@ def run_settings(*, symbol: str, source: str, metric: str, history: int,
             "metric": metric.lower(), "history": history,
             "max_age_days": max_age_days, "threshold": threshold,
             "cost_bps": cost_bps, "momentum_lookback": momentum_lookback,
+            "control_lag_sessions": control_lag_sessions,
             "test_start": test_start.isoformat()}
 
 

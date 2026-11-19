@@ -1,3 +1,4 @@
+import csv
 import tempfile
 import unittest
 import contextlib
@@ -129,6 +130,9 @@ class EndToEndTests(unittest.TestCase):
             self.assertGreater(summary["metrics"]["test"]["strategy"]["periods"], 0)
             self.assertEqual(summary["metrics"]["test"]["momentum"]["periods"],
                              summary["metrics"]["test"]["strategy"]["periods"])
+            self.assertEqual(summary["metrics"]["test"]["delayed_attention"]["periods"],
+                             summary["metrics"]["test"]["strategy"]["periods"])
+            self.assertEqual(summary["control"]["lag_sessions"], 5)
             self.assertGreater(summary["coverage"]["summary"]["test"]["decisions"], 0)
             self.assertEqual(summary["coverage"]["ledger_sha256"],
                              sha256_file(output / "coverage.csv"))
@@ -136,7 +140,12 @@ class EndToEndTests(unittest.TestCase):
                                summary["periods"])
             self.assertIn("SYNTHETIC DEMO", (output / "index.html").read_text())
             self.assertIn("Source coverage", (output / "index.html").read_text())
+            self.assertIn("Delayed attention control", (output / "index.html").read_text())
             self.assertTrue((output / "periods.csv").exists())
+            with (output / "periods.csv").open(newline="", encoding="utf-8") as handle:
+                periods = list(csv.DictReader(handle))
+            self.assertIn("control_source_available_at", periods[0])
+            self.assertIn("control_net_return", periods[0])
 
 
 if __name__ == "__main__":

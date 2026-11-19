@@ -192,6 +192,7 @@ class ProvenanceTests(unittest.TestCase):
         self.assertEqual(spec["inputs"]["observations_sha256"], sha256_file(self.observations))
         self.assertEqual(spec["settings"]["test_start"], "2026-01-10")
         self.assertEqual(spec["settings"]["signal_policy"], "observed_period_asof_v2")
+        self.assertEqual(spec["settings"]["control_lag_sessions"], 5)
         self.assertIsNotNone(parse_timestamp(spec["created_at"]).tzinfo)
         with contextlib.redirect_stderr(io.StringIO()):
             with self.assertRaises(SystemExit):
@@ -229,6 +230,18 @@ class ProvenanceTests(unittest.TestCase):
                     "--manifest", str(self.manifest_path), "--symbol", "ABC",
                     "--source", "trends", "--metric", "interest", "--history", "2",
                     "--threshold", "2", "--test-start", "2026-01-10",
+                    "--spec", str(spec_path), "--out", str(self.output),
+                ])
+        self.assertIn("settings do not match", errors.getvalue())
+        self.assertFalse(self.output.exists())
+        with contextlib.redirect_stderr(io.StringIO()) as errors:
+            with self.assertRaises(SystemExit):
+                main([
+                    "run", "--market", str(self.market),
+                    "--observations", str(self.observations), "--calendar", str(self.calendar),
+                    "--manifest", str(self.manifest_path), "--symbol", "ABC",
+                    "--source", "trends", "--metric", "interest", "--history", "2",
+                    "--control-lag-sessions", "4", "--test-start", "2026-01-10",
                     "--spec", str(spec_path), "--out", str(self.output),
                 ])
         self.assertIn("settings do not match", errors.getvalue())

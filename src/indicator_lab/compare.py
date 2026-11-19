@@ -12,7 +12,7 @@ from .io import parse_timestamp
 from .metrics import series_metrics
 from .provenance import sha256_file
 
-MATCHED_SETTINGS = ("source", "metric", "signal_policy", "history", "max_age_days", "momentum_lookback", "threshold",
+MATCHED_SETTINGS = ("source", "metric", "signal_policy", "history", "max_age_days", "momentum_lookback", "control_lag_sessions", "threshold",
                     "cost_bps", "test_start", "execution")
 REQUIRED_PERIOD_COLUMNS = {"symbol", "split", "decision_at", "executed_at",
                            "session_date", "period_end_session_date",

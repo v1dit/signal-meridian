@@ -8,6 +8,7 @@ from .backtest import run_backtest
 from .baselines import aligned_momentum_returns
 from .calendar import load_calendar, validate_market_calendar
 from .compare import compare_reports
+from .controls import delayed_attention_control
 from .coverage import analyze_coverage, write_coverage_diagnostic
 from .demo import write_demo_data
 from .io import load_market, load_observations
@@ -54,6 +55,8 @@ def _add_research_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--threshold", type=float, default=1.0)
     parser.add_argument("--cost-bps", type=_nonnegative_float, default=10.0)
     parser.add_argument("--momentum-lookback", type=_at_least_one_int, default=5)
+    parser.add_argument("--control-lag-sessions", type=_at_least_one_int, default=5,
+                        help="older attention-score lag for a past-only temporal control")
     parser.add_argument("--test-start", type=date.fromisoformat, default=date(2024, 7, 1))
     parser.add_argument("--out", type=Path, default=Path("reports/generated"))
 
@@ -134,6 +137,7 @@ def main(argv: list[str] | None = None) -> int:
     spec.add_argument("--threshold", type=float, default=1.0)
     spec.add_argument("--cost-bps", type=_nonnegative_float, default=10.0)
     spec.add_argument("--momentum-lookback", type=_at_least_one_int, default=5)
+    spec.add_argument("--control-lag-sessions", type=_at_least_one_int, default=5)
     spec.add_argument("--test-start", type=date.fromisoformat, required=True)
     spec.add_argument("--spec-out", type=Path, required=True)
     trends = commands.add_parser("trends-import", help="convert one captured Trends Explore CSV")
@@ -208,6 +212,7 @@ def main(argv: list[str] | None = None) -> int:
                 history=args.history, max_age_days=args.max_age_days,
                 threshold=args.threshold, cost_bps=args.cost_bps,
                 momentum_lookback=args.momentum_lookback, test_start=args.test_start,
+                control_lag_sessions=args.control_lag_sessions,
             )
             path = create_run_spec(
                 args.spec_out, market_path=args.market,
@@ -417,6 +422,7 @@ def main(argv: list[str] | None = None) -> int:
                 history=args.history, max_age_days=args.max_age_days,
                 threshold=args.threshold, cost_bps=args.cost_bps,
                 momentum_lookback=args.momentum_lookback, test_start=args.test_start,
+                control_lag_sessions=args.control_lag_sessions,
             )
             if args.spec is not None:
                 experiment_spec = verify_run_spec(
@@ -450,6 +456,10 @@ def main(argv: list[str] | None = None) -> int:
             bars, rows, symbol=args.symbol, lookback=args.momentum_lookback,
             cost_bps=args.cost_bps, session_dates=session_dates,
         )
+        control_rows = delayed_attention_control(
+            rows, signals, lag_sessions=args.control_lag_sessions,
+            threshold=args.threshold, cost_bps=args.cost_bps,
+        )
         outputs = write_report(
             rows, args.out, source=args.source, metric=args.metric,
             test_start=args.test_start, threshold=args.threshold,
@@ -458,6 +468,8 @@ def main(argv: list[str] | None = None) -> int:
             provenance=provenance,
             momentum_returns=momentum_returns,
             momentum_lookback=args.momentum_lookback,
+            control_rows=control_rows,
+            control_lag_sessions=args.control_lag_sessions,
             coverage=coverage,
             experiment_spec=experiment_spec,
         )

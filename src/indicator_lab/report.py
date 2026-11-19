@@ -8,10 +8,14 @@ from html import escape
 from pathlib import Path
 
 from .coverage import write_coverage_csv
+from .io import parse_timestamp
 from .metrics import equity_curve, series_metrics, summarize
 from .models import BacktestRow
 from .provenance import sha256_file
 from .signals import SIGNAL_POLICY
+
+CONTROL_FIELDS = ("source_decision_at", "source_available_at", "score",
+                  "position", "trading_cost", "net_return")
 
 
 def _percent(value: float | int | None) -> str:
@@ -37,6 +41,8 @@ def write_report(
     provenance: dict | None = None,
     momentum_returns: list[float] | None = None,
     momentum_lookback: int | None = None,
+    control_rows: list[dict] | None = None,
+    control_lag_sessions: int | None = None,
     coverage: dict | None = None,
     experiment_spec: dict | None = None,
 ) -> tuple[Path, ...]:
@@ -48,6 +54,28 @@ def write_report(
         raise ValueError("synthetic reports cannot attach an imported-data experiment spec")
     if momentum_returns is not None and (len(momentum_returns) != len(rows) or momentum_lookback is None):
         raise ValueError("momentum returns must align with all report periods and name a lookback")
+    if (control_rows is None) != (control_lag_sessions is None):
+        raise ValueError("delayed control rows and lag must be supplied together")
+    if control_rows is not None:
+        if len(control_rows) != len(rows) or control_lag_sessions < 1:
+            raise ValueError("delayed control must align with all periods and use a positive lag")
+        if any(control["decision_at"] != row.decision_at.isoformat()
+               or control["executed_at"] != row.executed_at.isoformat()
+               or control["period_end"] != row.period_end.isoformat()
+               or control["split"] != row.split
+               for row, control in zip(rows, control_rows)):
+            raise ValueError("delayed control does not align with report periods")
+        for index, (row, control) in enumerate(zip(rows, control_rows)):
+            source_at, available_at = control["source_decision_at"], control["source_available_at"]
+            if bool(source_at) != bool(available_at):
+                raise ValueError("delayed control source timestamps must both be present or absent")
+            expected_at = (rows[index - control_lag_sessions].decision_at.isoformat()
+                           if index >= control_lag_sessions else None)
+            if source_at and source_at != expected_at:
+                raise ValueError("delayed control source does not match the specified lag")
+            if source_at and (parse_timestamp(available_at) > parse_timestamp(source_at)
+                              or parse_timestamp(source_at) >= row.decision_at):
+                raise ValueError("delayed control uses information after its source decision")
     if coverage is not None:
         decisions = {item["decision_at"]: item for item in coverage["rows"]}
         if len(decisions) != len(coverage["rows"]):
@@ -64,11 +92,17 @@ def write_report(
             selected = [value for row, value in zip(rows, momentum_returns)
                         if split == "all" or row.split == split]
             summary[split]["momentum"] = series_metrics(selected)
+    if control_rows is not None:
+        for split in ("all", "train", "test"):
+            selected = [control["net_return"] for row, control in zip(rows, control_rows)
+                        if split == "all" or row.split == split]
+            summary[split]["delayed_attention"] = series_metrics(selected)
     config = {"symbol": rows[0].symbol, "source": source, "metric": metric,
               "signal_policy": SIGNAL_POLICY,
               "test_start": test_start.isoformat(), "threshold": threshold,
               "history": history, "max_age_days": max_age_days,
               "momentum_lookback": momentum_lookback,
+              "control_lag_sessions": control_lag_sessions,
               "cost_bps": cost_bps, "synthetic": synthetic,
               "execution": "decision at close i; fill at close i+1; earn close i+1 to close i+2"}
     json_path = directory / "summary.json"
@@ -76,14 +110,26 @@ def write_report(
     html_path = directory / "index.html"
     coverage_path = directory / "coverage.csv" if coverage is not None else None
     with csv_path.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=list(asdict(rows[0])))
+        fields = list(asdict(rows[0]))
+        if control_rows is not None:
+            fields += [f"control_{field}" for field in CONTROL_FIELDS]
+        writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader()
-        for row in rows:
-            writer.writerow(asdict(row))
+        for index, row in enumerate(rows):
+            ledger = asdict(row)
+            if control_rows is not None:
+                ledger.update({f"control_{field}": control_rows[index][field]
+                               for field in CONTROL_FIELDS})
+            writer.writerow(ledger)
     payload = {"config": config, "provenance": provenance,
                "metrics": summary, "periods": len(rows),
                "periods_sha256": sha256_file(csv_path),
-               "experiment_spec": experiment_spec}
+               "experiment_spec": experiment_spec,
+               "control": ({"definition": "trade the attention score from fixed earlier executable decisions; same next-close return windows and position-change costs",
+                            "lag_sessions": control_lag_sessions,
+                            "source_signal_periods": sum(bool(item["source_decision_at"])
+                                                         for item in control_rows)}
+                           if control_rows is not None else None)}
     if coverage is not None:
         payload["coverage"] = {"definition": coverage["definition"],
                                "summary": coverage["summary"],
@@ -127,11 +173,12 @@ def write_report(
             )
     table_rows = []
     for split in ("train", "test"):
-        for name in ("strategy", "benchmark", "momentum"):
+        for name in ("strategy", "benchmark", "momentum", "delayed_attention"):
             if name not in summary[split]:
                 continue
             item = summary[split][name]
-            display_name = "Price momentum" if name == "momentum" else name.title()
+            display_name = {"momentum": "Price momentum",
+                            "delayed_attention": "Delayed attention"}.get(name, name.title())
             table_rows.append(
                 f"<tr><td>{split.title()}</td><td>{display_name}</td>"
                 f"<td>{item['periods']}</td><td>{_percent(item['total_return'])}</td>"
@@ -221,7 +268,7 @@ table {{ border-collapse:collapse;width:100%;font:13px ui-monospace,SFMono-Regul
 <li><span>03</span>Enter at the next market close when the score reaches {threshold:.2f}; otherwise hold cash.</li>
 <li><span>04</span>Deduct {cost_bps:.0f} basis points for each position change and compare identical return windows.</li></ol></div>
 <aside class="notes"><div class="label">Interpretation</div><h2>Read the test first.</h2><p>Training results help diagnose the method. They do not establish predictive power. A useful result can be negative if the signal fails under realistic timing and costs.</p><p>{provenance_note}</p></aside></section>
-<section class="rule" style="margin-top:55px"><div class="section-head"><h2>Performance ledger</h2><div class="eyebrow">252 sessions / year for annualized statistics</div></div><div class="table-scroll"><table><thead><tr><th>Split</th><th>Series</th><th>Periods</th><th>Total return</th><th>Volatility</th><th>Sharpe</th><th>Max drawdown</th></tr></thead><tbody>{''.join(table_rows)}</tbody></table></div>{f'<p class="eyebrow">Price momentum: long when the latest close is at least the close {momentum_lookback} sessions ago, with the same execution lag and costs.</p>' if momentum_returns is not None else ''}</section>
+<section class="rule" style="margin-top:55px"><div class="section-head"><h2>Performance ledger</h2><div class="eyebrow">252 sessions / year for annualized statistics</div></div><div class="table-scroll"><table><thead><tr><th>Split</th><th>Series</th><th>Periods</th><th>Total return</th><th>Volatility</th><th>Sharpe</th><th>Max drawdown</th></tr></thead><tbody>{''.join(table_rows)}</tbody></table></div>{f'<p class="eyebrow">Price momentum: long when the latest close is at least the close {momentum_lookback} sessions ago, with the same execution lag and costs.</p>' if momentum_returns is not None else ''}{f'<p class="coverage-note">Delayed attention control: trade a score from {control_lag_sessions} earlier executable decisions, using the same return intervals and costs. It starts in cash and remains cash when that earlier score is missing. This temporal check may still carry a persistent signal and is not a formal null test. Inspect the control columns in periods.csv for source decision and availability times.</p>' if control_rows is not None else ''}</section>
 <section class="rule" style="margin-top:55px"><div class="section-head"><h2>Recent periods</h2><div class="eyebrow">Last 12 executable intervals</div></div><div class="table-scroll"><table><thead><tr><th>Executed</th><th>Split</th><th>Position</th><th>Score</th><th>Net return</th><th>Benchmark</th></tr></thead><tbody>{recent_rows}</tbody></table></div></section>
 <footer><span>Indicator Lab · reproducible local report</span><span>Summary JSON and full period CSV accompany this page.</span></footer></div></body></html>""", encoding="utf-8")
     return ((json_path, csv_path, html_path, coverage_path) if coverage_path is not None
