@@ -73,6 +73,12 @@ class SensitivityTests(unittest.TestCase):
             self.assertEqual(report["grid_count"], len(rows))
             self.assertEqual(report["grid_sha256"], sha256_file(out / "sensitivity-grid.csv"))
             self.assertIn("no best scenario selected", report["config"]["purpose"])
+            html = (out / "index.html").read_text()
+            self.assertIn("SYNTHETIC DEMO · NOT MARKET EVIDENCE", html)
+            self.assertIn("All cells shown.", html)
+            self.assertEqual(html.count('class="matrix-panel"'), 2)
+            self.assertIn(report["grid_sha256"], html)
+            self.assertNotIn("best scenario", html.lower())
             with self.assertRaisesRegex(ValueError, "requires provenance"):
                 write_sensitivity({"grid": rows}, Path(folder) / "bad")
 

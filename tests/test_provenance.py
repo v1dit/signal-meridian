@@ -255,6 +255,8 @@ class ProvenanceTests(unittest.TestCase):
             verify_run_spec(spec_path, settings=settings, **inputs)
 
     def test_sensitivity_spec_binds_grid_before_test_results(self):
+        self.manifest["observations"]["provider"] = "Captured <script>alert(1)</script> series"
+        self.save_manifest()
         spec_path = self.manifest_path.with_name("sensitivity-spec.json")
         base = ["--market", str(self.market), "--observations", str(self.observations),
                 "--calendar", str(self.calendar), "--manifest", str(self.manifest_path),
@@ -288,6 +290,10 @@ class ProvenanceTests(unittest.TestCase):
         report = json.loads((self.output / "sensitivity.json").read_text())
         self.assertEqual(report["experiment_spec"]["sha256"], sha256_file(spec_path))
         self.assertEqual(report["experiment_spec"]["payload"], spec)
+        html = (self.output / "index.html").read_text()
+        self.assertIn(sha256_file(spec_path), html)
+        self.assertIn("Captured &lt;script&gt;alert(1)&lt;/script&gt; series", html)
+        self.assertNotIn("<script>alert(1)</script>", html)
 
     def test_walk_forward_spec_binds_candidates_and_fold_plan_before_testing(self):
         spec_path = self.manifest_path.with_name("walk-forward-spec.json")

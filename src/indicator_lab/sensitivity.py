@@ -11,6 +11,7 @@ from .metrics import series_metrics
 from .models import MarketBar, Observation
 from .provenance import sha256_file
 from .signals import SIGNAL_POLICY, build_spike_signals
+from .sensitivity_dashboard import write_sensitivity_dashboard
 
 
 def validated_grid(histories: list[int], thresholds: list[float],
@@ -117,7 +118,7 @@ def run_sensitivity(
 def write_sensitivity(result: dict, directory: str | Path, *,
                       provenance: dict | None = None,
                       synthetic: bool = False,
-                      experiment_spec: dict | None = None) -> tuple[Path, Path]:
+                      experiment_spec: dict | None = None) -> tuple[Path, Path, Path]:
     if not synthetic and provenance is None:
         raise ValueError("imported-data sensitivity report requires provenance")
     if synthetic and experiment_spec is not None:
@@ -126,6 +127,7 @@ def write_sensitivity(result: dict, directory: str | Path, *,
     directory.mkdir(parents=True, exist_ok=True)
     csv_path = directory / "sensitivity-grid.csv"
     json_path = directory / "sensitivity.json"
+    html_path = directory / "index.html"
     with csv_path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(result["grid"][0]))
         writer.writeheader()
@@ -137,4 +139,5 @@ def write_sensitivity(result: dict, directory: str | Path, *,
     payload["synthetic"] = synthetic
     payload["experiment_spec"] = experiment_spec
     json_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-    return json_path, csv_path
+    write_sensitivity_dashboard(result, payload, html_path)
+    return json_path, csv_path, html_path
