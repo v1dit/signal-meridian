@@ -9,7 +9,8 @@ from pathlib import Path
 
 from indicator_lab.cli import main
 from indicator_lab.compare import compare_reports
-from indicator_lab.models import BacktestRow
+from indicator_lab.controls import delayed_attention_control
+from indicator_lab.models import BacktestRow, Signal
 from indicator_lab.provenance import sha256_file
 from indicator_lab.report import write_report
 
@@ -65,6 +66,13 @@ def coverage_for(rows: list[BacktestRow], statuses: list[str]) -> dict:
                                                "usable_share": None}, "test": full}}
 
 
+def control_for(rows: list[BacktestRow]) -> list[dict]:
+    signals = [Signal(row.symbol, row.decision_at, "trends", "search_interest",
+                      row.decision_at, row.decision_at, 50.0, 2.0) for row in rows]
+    return delayed_attention_control(rows, signals, lag_sessions=1,
+                                     threshold=1.0, cost_bps=10)
+
+
 class CompareTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -73,19 +81,24 @@ class CompareTests(unittest.TestCase):
         self.us, self.india, self.output = root / "us", root / "india", root / "comparison"
         self.write_sources()
 
-    def write_sources(self, *, india_history=2, india_currency="INR", include_coverage=False):
+    def write_sources(self, *, india_history=2, india_currency="INR", include_coverage=False,
+                      include_control=False, india_control=True):
         us_rows = make_rows("ABC", 5, [0.1, -0.02, 0.03])
         india_rows = make_rows("XYZ", 6, [0.02, 0.04, -0.01])
         write_report(us_rows, self.us,
                      source="trends", metric="search_interest", test_start=date(2026, 1, 5),
                      threshold=1.0, history=2, max_age_days=7, cost_bps=10,
                      provenance=provenance("USD", "XNYS"),
+                     control_rows=control_for(us_rows) if include_control else None,
+                     control_lag_sessions=1 if include_control else None,
                      coverage=coverage_for(us_rows, ["stale", "usable", "stale"])
                      if include_coverage else None)
         write_report(india_rows, self.india,
                      source="trends", metric="search_interest", test_start=date(2026, 1, 5),
                      threshold=1.0, history=india_history, max_age_days=7, cost_bps=10,
                      provenance=provenance(india_currency, "XNSE"),
+                     control_rows=control_for(india_rows) if include_control and india_control else None,
+                     control_lag_sessions=1 if include_control and india_control else None,
                      coverage=coverage_for(india_rows, ["usable", "usable", "stale"])
                      if include_coverage else None)
 
@@ -136,6 +149,49 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(result["markets"]["us"]["source_coverage_sha256"],
                          sha256_file(self.us / "coverage.csv"))
         self.assertIn("Usable source periods", html_path.read_text())
+
+    def test_compares_delayed_control_on_complete_shared_test_periods(self):
+        self.write_sources(include_control=True)
+        json_path, html_path = compare_reports(self.us, self.india, self.output)
+        result = json.loads(json_path.read_text())
+        us = result["markets"]["us"]
+        india = result["markets"]["india"]
+        self.assertEqual(result["settings"]["control_lag_sessions"], 1)
+        self.assertEqual(us["delayed_attention"]["periods"], us["strategy"]["periods"])
+        self.assertEqual(india["delayed_attention"]["periods"], india["strategy"]["periods"])
+        self.assertAlmostEqual(us["delayed_attention"]["total_return"],
+                               (1 - 0.01 - 0.001) * (1 + 0.015) - 1)
+        self.assertAlmostEqual(india["delayed_attention"]["total_return"], 0.019)
+        self.assertAlmostEqual(us["signal_control_gap"],
+                               us["strategy"]["total_return"] - us["delayed_attention"]["total_return"])
+        self.assertIn("temporal diagnostic", html_path.read_text())
+
+    def test_rejects_unmatched_or_rehashed_invalid_delayed_control(self):
+        self.write_sources(include_control=True, india_control=False)
+        with self.assertRaisesRegex(ValueError, "delayed-control availability"):
+            compare_reports(self.us, self.india, self.output)
+        for field, value, error in (
+            ("control_source_decision_at", "2026-01-05T21:00:00+00:00", "lag or availability"),
+            ("control_source_available_at", "2026-01-10T21:00:00+00:00", "lag or availability"),
+            ("control_net_return", "0.8", "cost or return"),
+        ):
+            with self.subTest(field=field):
+                self.write_sources(include_control=True)
+                path = self.us / "periods.csv"
+                with path.open(newline="", encoding="utf-8") as handle:
+                    reader = csv.DictReader(handle)
+                    fields, ledger = reader.fieldnames, list(reader)
+                ledger[1][field] = value
+                with path.open("w", newline="", encoding="utf-8") as handle:
+                    writer = csv.DictWriter(handle, fieldnames=fields)
+                    writer.writeheader()
+                    writer.writerows(ledger)
+                summary_path = self.us / "summary.json"
+                summary = json.loads(summary_path.read_text())
+                summary["periods_sha256"] = sha256_file(path)
+                summary_path.write_text(json.dumps(summary))
+                with self.assertRaisesRegex(ValueError, error):
+                    compare_reports(self.us, self.india, self.output)
 
     def test_rejects_tampered_or_unmatched_coverage_ledgers(self):
         self.write_sources(include_coverage=True)

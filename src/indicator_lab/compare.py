@@ -4,7 +4,7 @@ import csv
 import json
 from datetime import date
 from html import escape
-from math import isfinite
+from math import isclose, isfinite
 from pathlib import Path
 
 from .coverage import STATUSES
@@ -17,6 +17,9 @@ MATCHED_SETTINGS = ("source", "metric", "signal_policy", "history", "max_age_day
 REQUIRED_PERIOD_COLUMNS = {"symbol", "split", "decision_at", "executed_at",
                            "session_date", "period_end_session_date",
                            "net_return", "benchmark_return"}
+REQUIRED_CONTROL_COLUMNS = {"control_source_decision_at", "control_source_available_at",
+                            "control_score", "control_position", "control_trading_cost",
+                            "control_net_return"}
 REQUIRED_COVERAGE_COLUMNS = {"decision_at", "executed_at", "session_date",
                              "split", "status", "available_observations",
                              "latest_observed_at", "latest_available_at"}
@@ -89,17 +92,39 @@ def _load_report(directory: str | Path) -> dict:
         raise ValueError(f"{summary_path}: missing symbol")
     if not isinstance(summary["config"].get("synthetic"), bool):
         raise ValueError(f"{summary_path}: synthetic flag must be a boolean")
+    control_metadata = summary.get("control")
+    control_lag = summary["config"]["control_lag_sessions"]
+    if (control_metadata is None) != (control_lag is None):
+        raise ValueError(f"{summary_path}: control metadata and lag must appear together")
+    if control_metadata is not None:
+        if (not isinstance(control_metadata, dict) or type(control_lag) is not int
+                or control_lag < 1 or control_metadata.get("lag_sessions") != control_lag
+                or not isinstance(control_metadata.get("definition"), str)
+                or not control_metadata["definition"]
+                or type(control_metadata.get("source_signal_periods")) is not int
+                or control_metadata["source_signal_periods"] < 0
+                or type(summary["config"].get("threshold")) not in (int, float)
+                or not isfinite(summary["config"]["threshold"])
+                or type(summary["config"].get("cost_bps")) not in (int, float)
+                or not isfinite(summary["config"]["cost_bps"])
+                or summary["config"]["cost_bps"] < 0):
+            raise ValueError(f"{summary_path}: invalid delayed-control metadata")
     expected_hash = summary.get("periods_sha256")
     if not isinstance(expected_hash, str) or sha256_file(periods_path) != expected_hash:
         raise ValueError(f"{directory}: period ledger hash mismatch; rerun the source report")
     rows = []
+    previous_control_position = 0
+    control_source_count = 0
     with periods_path.open(newline="", encoding="utf-8") as handle:
         reader = csv.DictReader(handle)
         if reader.fieldnames is None or not REQUIRED_PERIOD_COLUMNS.issubset(reader.fieldnames):
             raise ValueError(f"{periods_path}: missing period columns")
+        if control_metadata is not None and not REQUIRED_CONTROL_COLUMNS.issubset(reader.fieldnames):
+            raise ValueError(f"{periods_path}: missing delayed-control columns")
+        required = REQUIRED_PERIOD_COLUMNS | (REQUIRED_CONTROL_COLUMNS if control_metadata else set())
         for line, row in enumerate(reader, start=2):
             try:
-                if None in row or any(row.get(key) is None for key in REQUIRED_PERIOD_COLUMNS):
+                if None in row or any(row.get(key) is None for key in required):
                     raise ValueError("malformed period row")
                 start = date.fromisoformat(row["session_date"])
                 end = date.fromisoformat(row["period_end_session_date"])
@@ -116,13 +141,52 @@ def _load_report(directory: str | Path) -> dict:
                     raise ValueError("invalid split")
                 if row["symbol"] != summary["config"].get("symbol"):
                     raise ValueError("period symbol does not match report config")
+                if rows and decision <= rows[-1]["decision"]:
+                    raise ValueError("period decisions are not strictly ordered")
+                control_net = None
+                if control_metadata is not None:
+                    source_at = row["control_source_decision_at"]
+                    available_at = row["control_source_available_at"]
+                    score_text = row["control_score"]
+                    if bool(source_at) != bool(available_at):
+                        raise ValueError("delayed control source timestamps are incomplete")
+                    expected_source = (rows[len(rows) - control_lag]["decision"]
+                                       if len(rows) >= control_lag else None)
+                    if source_at:
+                        source_decision = parse_timestamp(source_at)
+                        source_available = parse_timestamp(available_at)
+                        if (source_decision != expected_source or source_available > source_decision
+                                or source_decision >= decision):
+                            raise ValueError("delayed control source violates lag or availability")
+                        score = float(score_text)
+                        if not isfinite(score):
+                            raise ValueError("delayed control score must be finite")
+                        control_source_count += 1
+                    elif score_text:
+                        raise ValueError("delayed control score has no source")
+                    position = int(row["control_position"])
+                    expected_position = int(score >= summary["config"]["threshold"]) if source_at else 0
+                    if position not in (0, 1) or position != expected_position:
+                        raise ValueError("delayed control position does not match source score")
+                    cost = float(row["control_trading_cost"])
+                    control_net = float(row["control_net_return"])
+                    expected_cost = abs(position - previous_control_position) * summary["config"]["cost_bps"] / 10_000.0
+                    if (not isfinite(cost) or not isfinite(control_net)
+                            or not isclose(cost, expected_cost, rel_tol=1e-10, abs_tol=1e-12)
+                            or not isclose(control_net, position * benchmark - cost,
+                                           rel_tol=1e-10, abs_tol=1e-12)):
+                        raise ValueError("delayed control cost or return does not match period ledger")
+                    previous_control_position = position
             except (TypeError, ValueError) as exc:
                 raise ValueError(f"{periods_path}:{line}: {exc}") from exc
             rows.append({"start": start, "end": end, "decision": decision,
                          "execution": execution, "net": net,
-                         "benchmark": benchmark, "split": row["split"]})
+                         "benchmark": benchmark, "control_net": control_net,
+                         "split": row["split"]})
     if len(rows) != summary.get("periods"):
         raise ValueError(f"{directory}: period count does not match report summary")
+    if control_metadata is not None and control_source_count != control_metadata["source_signal_periods"]:
+        raise ValueError(f"{directory}: delayed-control source count does not match report summary")
     test_rows = [row for row in rows if row["split"] == "test"]
     if not test_rows:
         raise ValueError(f"{directory}: no out-of-sample periods")
@@ -132,7 +196,7 @@ def _load_report(directory: str | Path) -> dict:
     return {"config": summary["config"], "provenance": summary.get("provenance"),
             "test_rows": test_rows, "summary_sha256": sha256_file(summary_path),
             "periods_sha256": expected_hash, "coverage": coverage,
-            "coverage_sha256": coverage_hash}
+            "coverage_sha256": coverage_hash, "control": control_metadata}
 
 
 def _pct(value: float | int | None) -> str:
@@ -142,6 +206,8 @@ def _pct(value: float | int | None) -> str:
 def compare_reports(us_directory: str | Path, india_directory: str | Path,
                     output_directory: str | Path) -> tuple[Path, Path]:
     us, india = _load_report(us_directory), _load_report(india_directory)
+    if (us["control"] is None) != (india["control"] is None):
+        raise ValueError("source reports differ in delayed-control availability; rerun both reports")
     for setting in MATCHED_SETTINGS:
         if us["config"].get(setting) != india["config"].get(setting):
             raise ValueError(f"research settings differ: {setting}")
@@ -171,6 +237,8 @@ def compare_reports(us_directory: str | Path, india_directory: str | Path,
             raise ValueError(f"{label} report has no complete interval in shared window")
         strategy = series_metrics([row["net"] for row in selected])
         benchmark = series_metrics([row["benchmark"] for row in selected])
+        control = (series_metrics([row["control_net"] for row in selected])
+                   if report["control"] is not None else None)
         coverage = None
         if report["coverage"] is not None:
             counts = {status: sum(report["coverage"][row["execution"]]["status"] == status
@@ -185,7 +253,10 @@ def compare_reports(us_directory: str | Path, india_directory: str | Path,
             "last_period_end": selected[-1]["end"].isoformat(),
             "strategy": strategy,
             "benchmark": benchmark,
+            "delayed_attention": control,
             "return_gap": strategy["total_return"] - benchmark["total_return"],
+            "signal_control_gap": (strategy["total_return"] - control["total_return"]
+                                   if control is not None else None),
             "coverage": coverage,
             "source_summary_sha256": report["summary_sha256"],
             "source_periods_sha256": report["periods_sha256"],
@@ -198,6 +269,8 @@ def compare_reports(us_directory: str | Path, india_directory: str | Path,
         "synthetic": synthetic,
         "markets": results,
         "coverage_definition": "source status on selected complete test return intervals; excludes earlier warm-up decisions",
+        "control_definition": ("fixed earlier-decision attention score on the selected complete test return intervals, with continuous position-change costs"
+                               if us["control"] is not None else None),
         "interpretation": "Local-currency returns on each exchange's own sessions; no FX conversion or matched-day claim",
     }
     output_directory = Path(output_directory)
@@ -220,10 +293,20 @@ def compare_reports(us_directory: str | Path, india_directory: str | Path,
                 f"{counts['insufficient_history']} / {counts['stale']} / "
                 f"{counts['no_observation']}</b></div>"
             )
+        if item["delayed_attention"] is None:
+            control_detail = '<div class="detail"><span>Delayed attention</span><b>Not recorded</b></div>'
+        else:
+            control_detail = (
+                '<div class="return"><span>Delayed attention</span><strong>'
+                f"{_pct(item['delayed_attention']['total_return'])}</strong></div>"
+                '<div class="detail"><span>Signal − delayed check</span><b>'
+                f"{_pct(item['signal_control_gap'])}</b></div>"
+            )
         cards.append(f"""<article class="market {label}"><div class="eyebrow">{caption} / {escape(item['exchange'])}</div>
 <h2>{escape(item['symbol'])}</h2><p class="currency">{escape(item['currency'])} · {item['strategy']['periods']} local sessions</p>
 <div class="return"><span>Signal strategy</span><strong>{_pct(item['strategy']['total_return'])}</strong></div>
 <div class="return"><span>Local benchmark</span><strong>{_pct(item['benchmark']['total_return'])}</strong></div>
+{control_detail}
 <div class="gap"><span>Return gap</span><b>{_pct(item['return_gap'])}</b></div>
 <div class="detail"><span>Strategy drawdown</span><b>{_pct(item['strategy']['max_drawdown'])}</b></div>
 <div class="detail"><span>Strategy volatility</span><b>{_pct(item['strategy']['annualized_volatility'])}</b></div>
@@ -231,6 +314,15 @@ def compare_reports(us_directory: str | Path, india_directory: str | Path,
 <div class="detail"><span>Sessions covered</span><b>{item['first_session']} – {item['last_period_end']}</b></div></article>""")
     warning = ("SYNTHETIC COMPARISON · NOT MARKET EVIDENCE" if synthetic
                else "IMPORTED DATA · CHECK SOURCE COVERAGE AND MAPPING")
+    control_note = (
+        f"Delayed attention uses a score from {us['config']['control_lag_sessions']} earlier "
+        "executable decisions in both markets. The figures above recompute its returns on "
+        "the selected complete test intervals, including position-change costs from preceding "
+        "sessions. Persistence can make an older score predictive; this is a temporal diagnostic, "
+        "not a formal null test or significance claim."
+        if us["control"] is not None else
+        "Neither source report recorded a delayed-attention control."
+    )
     html_path.write_text(f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Indicator Lab · Market comparison</title><style>
 :root {{ --paper:#f6f3ea;--ink:#172624;--muted:#63716b;--line:#bec9bf;--red:#d44b32;--green:#0d746a }}
@@ -248,12 +340,13 @@ h1 {{font-size:clamp(54px,8vw,102px);line-height:.89;letter-spacing:-.07em;font-
 .return span,.gap span {{font-size:12px;color:var(--muted)}} .return strong {{font-size:37px;font-weight:500;letter-spacing:-.06em}} .gap {{border-top:2px solid var(--ink);margin-top:12px}} .gap b {{font-size:29px;font-weight:500;color:var(--red)}}
 .detail {{font-size:12px}} .detail span {{color:var(--muted)}} .detail b {{font-weight:500;text-align:right}}
 .notes {{display:grid;grid-template-columns:1fr 1fr;gap:55px;padding:50px 0;border-bottom:2px solid var(--ink)}} .notes h2 {{font-size:30px;font-weight:500;margin:10px 0}}
-.notes p {{font-size:16px;line-height:1.5;color:#40504b;margin:0}} footer {{display:flex;justify-content:space-between;gap:20px;margin-top:20px;color:var(--muted);font-size:11px;text-transform:uppercase}}
+.notes p {{font-size:16px;line-height:1.5;color:#40504b;margin:0}} .control-note {{font-size:14px;line-height:1.6;color:#40504b;border-bottom:1px solid var(--line);padding:20px 0;margin:0}} footer {{display:flex;justify-content:space-between;gap:20px;margin-top:20px;color:var(--muted);font-size:11px;text-transform:uppercase}}
 @media(max-width:760px) {{main {{padding:22px}} .intro,.markets,.notes {{grid-template-columns:1fr;gap:25px}} .intro {{padding:48px 0}} .market {{padding:26px}} .market h2 {{font-size:55px}} footer {{flex-direction:column}}}}
 </style></head><body><main><header><div class="brand">INDICATOR<em> / </em>LAB</div><div class="stamp">MARKET COMPARISON 001<br>{escape(warning)}</div></header>
 <section class="intro"><div><div class="eyebrow">Out-of-sample / cross-market review</div><h1>One rule.<br>Two markets.</h1></div>
 <p>Shared window: {start} to {end}. The signal definition and costs match; each market uses its own exchange sessions and local-currency benchmark.</p></section>
 <section class="markets">{''.join(cards)}</section>
+<p class="control-note">{control_note}</p>
 <section class="notes"><div><div class="eyebrow">01 / What is comparable</div><h2>A fixed research rule.</h2><p>Source, metric, signal policy, history, stale-data limit, threshold, cost, and test start match across the two reports. Returns are recomputed from complete test intervals inside the shared date window.</p></div>
 <div><div class="eyebrow">02 / What remains open</div><h2>Different market clocks.</h2><p>Session counts can differ. Returns remain in USD and INR, without FX conversion or same-day pairing. Shown source coverage uses the selected return intervals only; representativeness, company mapping, adjusted prices, and survivorship require separate review. Matching settings alone do not prove transferability.</p></div></section>
 <footer><span>Indicator Lab · research comparison</span><span>Source hashes and full metrics: comparison.json</span></footer></main></body></html>""", encoding="utf-8")
