@@ -34,6 +34,37 @@ def validated_grid(histories: list[int], thresholds: list[float],
     return sorted(histories), sorted(thresholds), sorted(costs_bps)
 
 
+def _breadth_diagnostic(grid: list[dict], *, histories: list[int],
+                        thresholds: list[float], costs_bps: list[float]) -> dict:
+    """Describe the entire test grid without selecting or testing a winner."""
+    rules = [(history, threshold) for history in histories for threshold in thresholds]
+    by_key = {(row["history"], row["threshold"], row["cost_bps"]): row["test_return_gap"]
+              for row in grid}
+    by_cost = []
+    for cost in costs_bps:
+        gaps = [by_key[history, threshold, cost] for history, threshold in rules]
+        above = sum(gap > 0 for gap in gaps)
+        equal = sum(gap == 0 for gap in gaps)
+        by_cost.append({"cost_bps": cost, "above_benchmark": above,
+                        "equal_to_benchmark": equal,
+                        "below_benchmark": len(rules) - above - equal})
+    return {
+        "unique_rules": len(rules),
+        "scenario_count": len(grid),
+        "by_cost": by_cost,
+        "above_benchmark_at_all_costs": sum(
+            all(by_key[history, threshold, cost] > 0 for cost in costs_bps)
+            for history, threshold in rules
+        ),
+        "below_benchmark_at_all_costs": sum(
+            all(by_key[history, threshold, cost] < 0 for cost in costs_bps)
+            for history, threshold in rules
+        ),
+        "interpretation": ("Descriptive sign counts over correlated rules sharing one test window; "
+                           "not independent trials, a multiple-testing correction, or evidence of predictive power"),
+    }
+
+
 def run_sensitivity(
     bars: list[MarketBar],
     observations: list[Observation],
@@ -111,6 +142,8 @@ def run_sensitivity(
                           "last_period_end": common_end.isoformat(),
                           "train_periods": grid[0]["train_periods"],
                           "test_periods": grid[0]["test_periods"]},
+        "breadth": _breadth_diagnostic(grid, histories=histories,
+                                        thresholds=thresholds, costs_bps=costs_bps),
         "grid": grid,
     }
 

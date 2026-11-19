@@ -57,6 +57,20 @@ def write_sensitivity_dashboard(result: dict, payload: dict, path: str | Path) -
     if not grid:
         raise ValueError("sensitivity dashboard requires a nonempty grid")
     matrix = _matrix(result)
+    breadth = result["breadth"]
+    if breadth["scenario_count"] != len(grid) or breadth["unique_rules"] != (
+        len(config["histories"]) * len(config["thresholds"])
+    ):
+        raise ValueError("sensitivity breadth does not match the grid")
+    breadth_rows = "".join(
+        '<tr>'
+        f'<th scope="row">{item["cost_bps"]:g} bp</th>'
+        f'<td>{item["above_benchmark"]}</td>'
+        f'<td>{item["equal_to_benchmark"]}</td>'
+        f'<td>{item["below_benchmark"]}</td>'
+        '</tr>'
+        for item in breadth["by_cost"]
+    )
     synthetic = payload["synthetic"]
     label = ("SYNTHETIC DEMO · NOT MARKET EVIDENCE" if synthetic
              else "IMPORTED DATA · VERIFY SOURCE CLAIMS")
@@ -135,6 +149,7 @@ header {{ display:flex;justify-content:space-between;align-items:center;gap:20px
 <div class="fact"><span>Market test return</span><strong>{_pct(benchmark)}</strong><small>Same benchmark in every cell</small></div></div>
 <div class="method"><article><b>Return window</b><p>First fill {_h(window['first_execution'])}; final return end {_h(window['last_period_end'])}. Test begins on the exchange session dated {_h(config['test_start'])}.</p></article><article><b>Reading the gap</b><p>Each gap is the strategy's compounded test return minus the same-window market return, in percentage points. Color uses one symmetric scale across every cost panel.</p></article></div></section>
 <section class="section" id="matrix"><div class="section-head"><h2>The full test matrix</h2><p>No sorting by test return</p></div><div class="legend"><span><i class="swatch negative"></i>Below market</span><span><i class="swatch positive"></i>Above market</span><span>Shade intensity shares one scale across all panels; numbers are shown to 0.01 pp.</span></div><div class="matrix-stack" style="margin-top:22px">{matrix}</div><p class="micro" style="color:var(--muted);font-size:12px;line-height:1.5">Rows are history lengths; columns are score thresholds. Each panel changes only the cost assumption. The grid is descriptive and does not correct for multiple testing.</p></section>
+<section class="section" id="breadth"><div class="section-head"><h2>Pattern across the grid</h2><p>Counts of unique rules at each cost</p></div><div class="method"><article><b>Test gap sign by cost</b><p>Each history–threshold pair is counted once per cost. The gap compares compounded test returns on the same market intervals.</p><div class="table-scroll"><table><caption class="sr-only">Number of rules above, equal to, and below the market benchmark for each cost assumption</caption><thead><tr><th>Cost</th><th>Above market</th><th>Equal</th><th>Below market</th></tr></thead><tbody>{breadth_rows}</tbody></table></div></article><article><b>Across all costs</b><p>{breadth['above_benchmark_at_all_costs']} of {breadth['unique_rules']} rules are above the benchmark at every tested cost; {breadth['below_benchmark_at_all_costs']} are below at every cost.</p><p>Rules share a source and return windows, so these counts are correlated and are not p-values or a multiple-testing correction. A positive gap can come from holding cash in a falling market.</p></article></div></section>
 <section class="section" id="ledger"><div class="section-head"><h2>Every scenario</h2><p>All {len(grid)} rows · ordered by candidate settings</p></div><p style="color:var(--muted);font:12px ui-monospace,SFMono-Regular,monospace;line-height:1.5">Training and test returns are separate. Cost sum is the sum of interval deductions, before compounding.</p><p class="scroll-hint">Scroll sideways for the complete ledger →</p><div class="table-scroll"><table class="ledger"><caption class="sr-only">Full sensitivity grid with train and test metrics</caption><thead><tr><th>History</th><th>Threshold</th><th>Cost bp</th><th>Train net</th><th>Test net</th><th>Market</th><th>Gap</th><th>Drawdown</th><th>Exposure</th><th>Turnover</th><th>Cost sum</th></tr></thead><tbody>{ledger_rows}</tbody></table></div></section>
 <section class="section" id="sources"><div class="section-head"><h2>Source & audit trail</h2><p>Results require independent interpretation</p></div><div class="audit"><div class="source-panel"><h3>Data provenance</h3>{source_note}</div><div class="audit-note"><div class="eyebrow">01 / Experiment record</div><p>{spec_note}</p><div class="eyebrow">02 / Exact grid ledger</div><p>Grid CSV SHA-256:<br><code>{_h(payload['grid_sha256'])}</code></p><p>Signal policy: <code>{_h(config['signal_policy'])}</code>. Availability gates each source value; observed period end determines freshness. No cell alone establishes predictive power or statistical significance.</p></div></div></section>
 <footer><span>Indicator Lab · reproducible local report</span><span>JSON and full grid CSV accompany this page.</span></footer>

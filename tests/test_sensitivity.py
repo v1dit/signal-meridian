@@ -25,6 +25,15 @@ class SensitivityTests(unittest.TestCase):
                 thresholds=[0.0, 1.0], costs_bps=[0.0, 25.0],
             )
             self.assertEqual(len(result["grid"]), 8)
+            breadth = result["breadth"]
+            self.assertEqual(breadth["unique_rules"], 4)
+            self.assertEqual(breadth["scenario_count"], 8)
+            self.assertEqual([item["cost_bps"] for item in breadth["by_cost"]], [0.0, 25.0])
+            for item in breadth["by_cost"]:
+                self.assertEqual(item["above_benchmark"] + item["equal_to_benchmark"]
+                                 + item["below_benchmark"], 4)
+                self.assertLessEqual(breadth["above_benchmark_at_all_costs"],
+                                     item["above_benchmark"])
             self.assertEqual(len({(row["train_periods"], row["test_periods"],
                                    row["test_benchmark_return"])
                                   for row in result["grid"]}), 1)
@@ -76,6 +85,8 @@ class SensitivityTests(unittest.TestCase):
             html = (out / "index.html").read_text()
             self.assertIn("SYNTHETIC DEMO · NOT MARKET EVIDENCE", html)
             self.assertIn("All cells shown.", html)
+            self.assertIn("Pattern across the grid", html)
+            self.assertIn("not p-values", html)
             self.assertEqual(html.count('class="matrix-panel"'), 2)
             self.assertIn(report["grid_sha256"], html)
             self.assertNotIn("best scenario", html.lower())
