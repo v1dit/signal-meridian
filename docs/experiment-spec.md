@@ -1,4 +1,4 @@
-# Experiment specification for an imported run
+# Experiment specifications for imported analyses
 
 `spec-create` records the exact input file hashes and ordinary `run` settings
 without computing signals or returns. It writes a versioned JSON file once
@@ -42,6 +42,26 @@ exploration and are explicitly marked as lacking an attached spec. A spec is
 an audit aid, not proof of point-in-time source validity, absence of earlier
 experiments, or statistical significance.
 
-The current spec workflow applies to ordinary single-rule `run` reports.
-Sensitivity and walk-forward studies still need their candidate grids and
-fold choices recorded separately before inspecting their test outputs.
+For a sensitivity study, use `sensitivity-spec-create` to record the complete
+grid and test split before viewing any grid results:
+
+```sh
+PYTHONPATH=src python3 -m indicator_lab.cli sensitivity-spec-create \
+  --market data/raw/market.csv --observations data/raw/observations.csv \
+  --calendar data/raw/calendar.csv --manifest data/raw/manifest.json \
+  --symbol AAPL --source trends --metric search_interest \
+  --histories 10,20,30 --thresholds 0,0.5,1,1.5,2 \
+  --costs-bps 0,10,25 --max-age-days 7 --test-start 2025-01-01 \
+  --spec-out experiments/aapl-trends-sensitivity-001.json
+```
+
+Pass the same source files, rule identity, grid, freshness limit, and split to
+`sensitivity --spec experiments/aapl-trends-sensitivity-001.json`. The grid
+lists are sorted before writing and verification, so their command-line order
+does not matter; changing any candidate or cost assumption does. The spec
+file is write-once, and `sensitivity.json` records its exact digest and
+contents. A sensitivity report still evaluates every cell and selects no
+test winner.
+
+Walk-forward studies still need their candidate thresholds and fold choices
+recorded separately before inspecting their test outputs.

@@ -10,6 +10,9 @@ Choose the symbol, source, metric, grid, and out-of-sample start **before**
 examining test returns. Retuning the grid after seeing the output turns the
 test set into training data. The command is a descriptive stress check; it is
 not a multiple-testing correction or proof of predictive value.
+For imported studies, use the
+[write-once experiment specification](experiment-spec.md) to bind the candidate
+grid and input hashes before running `sensitivity --spec`.
 
 For a pipeline check with deterministic synthetic data:
 
@@ -43,6 +46,9 @@ are carried from the earlier warm-up portion of each scenario into the common
 window; the window truncation does not invent a new flat start. The JSON
 records the common window, grid settings, provenance, synthetic flag, and a
 SHA-256 digest binding it to the grid CSV.
+When an imported spec is provided, the JSON also records the exact spec file
+digest and contents. A missing spec is represented as null; the local spec
+timestamp by itself cannot prove advance registration.
 
 Synthetic output demonstrates the mechanics only. A real-data interpretation
 also needs representative source coverage, source licensing, timestamp

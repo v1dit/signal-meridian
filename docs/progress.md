@@ -32,11 +32,13 @@
   zero source observations, without presenting a nonexistent backtest.
 - Write-once experiment specification for ordinary imported runs, binding
   exact source and manifest bytes to rule settings before backtesting.
+- Sensitivity experiment specifications that bind the full candidate history,
+  threshold, and cost grid before any test grid is calculated.
 
 ## Next valuable work
 
-1. Extend experiment specifications to sensitivity and walk-forward candidate
-   grids and fold settings.
+1. Extend experiment specifications to walk-forward candidate thresholds and
+   fold settings.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are
