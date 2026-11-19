@@ -7,6 +7,25 @@ It does not infer how many posts or searches happened outside the supplied
 capture. For sampled Reddit data, "no observation" means no usable row in the
 local input, not zero discussion on Reddit.
 
+When there are no usable signals, use the standalone diagnostic. It validates
+the same manifest and exchange calendar as `run` but does not require a
+backtestable signal:
+
+```sh
+PYTHONPATH=src python3 -m indicator_lab.cli coverage \
+  --market data/raw/market.csv --observations data/raw/observations.csv \
+  --calendar data/raw/calendar.csv --manifest data/raw/manifest.json \
+  --symbol AAPL --source trends --metric search_interest \
+  --history 20 --max-age-days 7 --test-start 2025-01-01
+```
+
+`coverage-demo` uses deterministic synthetic inputs and needs no credentials.
+The standalone command writes `coverage.json`, `coverage.csv`, and an offline
+`index.html`. Its JSON sets `backtest_performed` to false and binds the CSV by
+SHA-256. A header-only observations CSV is valid for this diagnostic and
+produces `no_observation` for every executable decision. An imported-data run
+requires an explicit `--test-start` date and records the source manifest.
+
 The ledger covers every market decision close for which a next-close fill and
 a later return interval exist. At each decision, it considers only source
 values with `available_at` at or before that close. The status is one of:
@@ -23,6 +42,8 @@ execution session date, train/test split, status, number of values available,
 and the latest row's observed and available timestamps and age. `summary.json`
 records status counts and usable share for all, train, and test decisions, plus
 a SHA-256 digest of the coverage ledger. An empty split has a null share.
+The standalone `coverage.json` stores the same status summary and ledger
+digest without any return or strategy metrics.
 
 Coverage includes the history warm-up before the first signal. The return
 ledger and benchmark begin at the first usable signal, so their period count

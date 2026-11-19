@@ -28,11 +28,13 @@
   stale, and absent observations, with a hash-bound ledger and dashboard view.
 - Cross-market coverage comparison on each market's complete return intervals
   inside the shared test window, with ledger verification and UTC alignment.
+- Standalone imported and synthetic coverage diagnostics that work even with
+  zero source observations, without presenting a nonexistent backtest.
 
 ## Next valuable work
 
-1. Support standalone source diagnostics when an imported source never produces
-   a signal and cannot run a backtest.
+1. Add an experiment-spec freeze for dataset hashes, signal settings, and test
+   split before outcomes are evaluated.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are

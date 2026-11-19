@@ -80,6 +80,8 @@ test return windows. It reports every scenario without choosing a test winner.
 
 Ordinary reports include [source coverage diagnostics](docs/coverage.md) for
 every executable decision, including signal warm-up and stale-data periods.
+Use `coverage` when an imported source has no usable signal and a backtest
+cannot run.
 
 See [the research plan](docs/research-plan.md) for methodology and upcoming work.
 
