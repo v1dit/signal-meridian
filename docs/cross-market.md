@@ -32,9 +32,20 @@ PYTHONPATH=src python3 -m indicator_lab.cli compare \
 The comparison verifies each source period ledger's hash, checks matching
 research settings, and requires USD and INR as the respective report
 currencies. It selects complete out-of-sample return intervals inside the
-shared local-date window, then recomputes strategy and local benchmark metrics
-for each market. The output is `comparison.json` and an offline `index.html`
-dashboard.
+shared local-date window, then recomputes strategy, local benchmark, and
+delayed-attention control metrics for each market. The output is
+`comparison.json` and an offline `index.html` dashboard.
+
+For the delayed-attention control, comparison validates the full hash-bound
+period ledger before selecting the shared window. It checks that each source
+score came from exactly the configured number of earlier executable decisions,
+was available by its source decision, and produces the recorded position,
+transition cost, and net return. This retains costs incurred when entering a
+position before the selected window. Both reports must include the control and
+use the same lag, or both must omit it. The dashboard shows the control's local
+return and the descriptive signal-minus-control return difference for each
+market. An older attention score may retain predictive information, so this
+timing check is not a formal null or a significance test.
 
 When both source reports contain a coverage ledger, the comparison verifies
 its SHA-256 digest, checks that every reported return interval matches its

@@ -50,11 +50,14 @@
   a fixed earlier-session lag bound by the experiment spec. Its source times,
   positions, costs, and matched-window returns are recorded in the period
   ledger; it is explicitly not a formal null or significance test.
+- Cross-market delayed-attention comparison on each exchange's complete
+  shared-window test intervals. It validates the full source ledger's lag,
+  availability, positions, costs, and returns before recomputing metrics.
 
 ## Next valuable work
 
-1. Compare the delayed-attention control on the same complete shared test
-   windows as the US–India strategy and benchmark, validating its ledger.
+1. Put the price-momentum baseline's period returns in the hash-bound ordinary
+   ledger, then compare it over the same complete shared test windows.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are
