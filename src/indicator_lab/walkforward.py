@@ -13,6 +13,15 @@ from .models import BacktestRow, MarketBar, Signal
 from .provenance import sha256_file
 
 
+def validated_thresholds(thresholds: list[float]) -> list[float]:
+    """Return a canonical candidate grid shared by specs and evaluation."""
+    if not thresholds or any(not isfinite(item) for item in thresholds):
+        raise ValueError("thresholds must be a nonempty list of finite numbers")
+    if len(set(thresholds)) != len(thresholds):
+        raise ValueError("thresholds must be unique")
+    return sorted(thresholds)
+
+
 def run_walk_forward(
     bars: list[MarketBar],
     signals: list[Signal],
@@ -38,11 +47,7 @@ def run_walk_forward(
         raise ValueError("initial_train_periods must be >=2 and test_periods_per_fold >=1")
     if cost_bps < 0 or not isfinite(cost_bps):
         raise ValueError("cost_bps must be finite and nonnegative")
-    if not thresholds or any(not isfinite(item) for item in thresholds):
-        raise ValueError("thresholds must be a nonempty list of finite numbers")
-    if len(set(thresholds)) != len(thresholds):
-        raise ValueError("thresholds must be unique")
-    candidates = sorted(thresholds)
+    candidates = validated_thresholds(thresholds)
     by_threshold = {
         threshold: run_backtest(
             bars, signals, symbol=symbol, test_start=date.max,
@@ -124,9 +129,12 @@ def run_walk_forward(
 
 def write_walk_forward(result: dict, directory: str | Path, *,
                        provenance: dict | None = None,
-                       synthetic: bool = False) -> tuple[Path, Path]:
+                       synthetic: bool = False,
+                       experiment_spec: dict | None = None) -> tuple[Path, Path]:
     if not synthetic and provenance is None:
         raise ValueError("imported-data walk-forward report requires provenance")
+    if synthetic and experiment_spec is not None:
+        raise ValueError("synthetic walk-forward report cannot attach an imported-data spec")
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     csv_path = directory / "walk-forward-periods.csv"
@@ -138,6 +146,7 @@ def write_walk_forward(result: dict, directory: str | Path, *,
     payload = {key: value for key, value in result.items() if key != "periods"}
     payload["provenance"] = provenance
     payload["synthetic"] = synthetic
+    payload["experiment_spec"] = experiment_spec
     payload["periods_sha256"] = sha256_file(csv_path)
     json_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     return json_path, csv_path

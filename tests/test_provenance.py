@@ -282,6 +282,41 @@ class ProvenanceTests(unittest.TestCase):
         self.assertEqual(report["experiment_spec"]["sha256"], sha256_file(spec_path))
         self.assertEqual(report["experiment_spec"]["payload"], spec)
 
+    def test_walk_forward_spec_binds_candidates_and_fold_plan_before_testing(self):
+        spec_path = self.manifest_path.with_name("walk-forward-spec.json")
+        base = ["--market", str(self.market), "--observations", str(self.observations),
+                "--calendar", str(self.calendar), "--manifest", str(self.manifest_path),
+                "--symbol", "ABC", "--source", "trends", "--metric", "interest",
+                "--history", "2", "--initial-train-periods", "2",
+                "--test-periods-per-fold", "2"]
+        create = ["walk-forward-spec-create", *base, "--thresholds", "1,0",
+                  "--spec-out", str(spec_path)]
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(create), 0)
+        self.assertFalse(self.output.exists())
+        spec = json.loads(spec_path.read_text())
+        self.assertEqual(spec["analysis"], "walk-forward")
+        self.assertEqual(spec["settings"]["thresholds"], [0.0, 1.0])
+        self.assertEqual(spec["settings"]["initial_train_periods"], 2)
+        self.assertEqual(spec["inputs"]["market_sha256"], sha256_file(self.market))
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                main(create)
+        for override in (["--thresholds", "0,2"], ["--test-periods-per-fold", "3"]):
+            with self.subTest(override=override):
+                with contextlib.redirect_stderr(io.StringIO()) as errors:
+                    with self.assertRaises(SystemExit):
+                        main(["walk-forward", *base, *override, "--spec", str(spec_path),
+                              "--out", str(self.output)])
+                self.assertIn("settings do not match", errors.getvalue())
+                self.assertFalse(self.output.exists())
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["walk-forward", *base, "--thresholds", "0,1",
+                                   "--spec", str(spec_path), "--out", str(self.output)]), 0)
+        report = json.loads((self.output / "walk-forward.json").read_text())
+        self.assertEqual(report["experiment_spec"]["sha256"], sha256_file(spec_path))
+        self.assertEqual(report["experiment_spec"]["payload"], spec)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -63,6 +63,7 @@ class WalkForwardTests(unittest.TestCase):
                 ]), 0)
             payload = json.loads((output / "walk-forward.json").read_text())
             self.assertTrue(payload["synthetic"])
+            self.assertIsNone(payload["experiment_spec"])
             self.assertGreater(len(payload["folds"]), 1)
             self.assertEqual(payload["periods_sha256"],
                              sha256_file(output / "walk-forward-periods.csv"))

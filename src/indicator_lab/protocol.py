@@ -8,6 +8,7 @@ from pathlib import Path
 from .io import parse_timestamp
 from .provenance import load_manifest, sha256_file
 from .sensitivity import validated_grid
+from .walkforward import validated_thresholds
 
 
 def run_settings(*, symbol: str, source: str, metric: str, history: int,
@@ -39,6 +40,27 @@ def sensitivity_settings(*, symbol: str, source: str, metric: str,
             "metric": metric.lower(), "histories": histories,
             "thresholds": thresholds, "costs_bps": costs_bps,
             "max_age_days": max_age_days, "test_start": test_start.isoformat()}
+
+
+def walk_forward_settings(*, symbol: str, source: str, metric: str,
+                          history: int, max_age_days: int,
+                          thresholds: list[float], initial_train_periods: int,
+                          test_periods_per_fold: int, cost_bps: float) -> dict:
+    if not symbol.strip() or not source.strip() or not metric.strip():
+        raise ValueError("symbol, source, and metric must be nonempty")
+    if history < 2 or max_age_days < 0:
+        raise ValueError("invalid history or freshness limit")
+    if initial_train_periods < 2 or test_periods_per_fold < 1:
+        raise ValueError("initial_train_periods must be >=2 and test_periods_per_fold >=1")
+    if not isfinite(cost_bps) or cost_bps < 0:
+        raise ValueError("cost_bps must be finite and nonnegative")
+    return {"symbol": symbol.upper(), "source": source.lower(),
+            "metric": metric.lower(), "history": history,
+            "max_age_days": max_age_days,
+            "thresholds": validated_thresholds(thresholds),
+            "initial_train_periods": initial_train_periods,
+            "test_periods_per_fold": test_periods_per_fold,
+            "cost_bps": cost_bps}
 
 
 def _input_hashes(*, market_path: str | Path, observations_path: str | Path,
@@ -125,5 +147,21 @@ def verify_sensitivity_spec(path: str | Path, *, market_path: str | Path,
                             observations_path: str | Path, calendar_path: str | Path,
                             manifest_path: str | Path, settings: dict) -> dict:
     return _verify_spec(path, analysis="sensitivity", market_path=market_path,
+                        observations_path=observations_path, calendar_path=calendar_path,
+                        manifest_path=manifest_path, settings=settings)
+
+
+def create_walk_forward_spec(destination: str | Path, *, market_path: str | Path,
+                             observations_path: str | Path, calendar_path: str | Path,
+                             manifest_path: str | Path, settings: dict) -> Path:
+    return _create_spec(destination, analysis="walk-forward", market_path=market_path,
+                        observations_path=observations_path, calendar_path=calendar_path,
+                        manifest_path=manifest_path, settings=settings)
+
+
+def verify_walk_forward_spec(path: str | Path, *, market_path: str | Path,
+                             observations_path: str | Path, calendar_path: str | Path,
+                             manifest_path: str | Path, settings: dict) -> dict:
+    return _verify_spec(path, analysis="walk-forward", market_path=market_path,
                         observations_path=observations_path, calendar_path=calendar_path,
                         manifest_path=manifest_path, settings=settings)

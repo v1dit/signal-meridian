@@ -11,8 +11,10 @@ from .compare import compare_reports
 from .coverage import analyze_coverage, write_coverage_diagnostic
 from .demo import write_demo_data
 from .io import load_market, load_observations
-from .protocol import (create_run_spec, create_sensitivity_spec, run_settings,
-                       sensitivity_settings, verify_run_spec, verify_sensitivity_spec)
+from .protocol import (create_run_spec, create_sensitivity_spec,
+                       create_walk_forward_spec, run_settings, sensitivity_settings,
+                       verify_run_spec, verify_sensitivity_spec,
+                       verify_walk_forward_spec, walk_forward_settings)
 from .provenance import load_manifest
 from .reddit import convert_reddit_capture
 from .report import write_report
@@ -56,8 +58,8 @@ def _add_research_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--out", type=Path, default=Path("reports/generated"))
 
 
-def _add_walk_forward_options(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--symbol", default="DEMO")
+def _add_walk_forward_options(parser: argparse.ArgumentParser, *, for_spec: bool = False) -> None:
+    parser.add_argument("--symbol", required=for_spec, default=None if for_spec else "DEMO")
     parser.add_argument("--source", default="trends")
     parser.add_argument("--metric", default="search_interest")
     parser.add_argument("--history", type=_positive_int, default=20)
@@ -67,7 +69,10 @@ def _add_walk_forward_options(parser: argparse.ArgumentParser) -> None:
                         help="comma-separated candidate thresholds fixed before testing")
     parser.add_argument("--initial-train-periods", type=_positive_int, default=60)
     parser.add_argument("--test-periods-per-fold", type=_at_least_one_int, default=20)
-    parser.add_argument("--out", type=Path, default=Path("reports/generated/walk-forward"))
+    if for_spec:
+        parser.add_argument("--spec-out", type=Path, required=True)
+    else:
+        parser.add_argument("--out", type=Path, default=Path("reports/generated/walk-forward"))
 
 
 def _add_sensitivity_options(parser: argparse.ArgumentParser, *, for_spec: bool = False) -> None:
@@ -156,9 +161,18 @@ def main(argv: list[str] | None = None) -> int:
     walk.add_argument("--calendar", type=Path, required=True)
     walk.add_argument("--manifest", type=Path, required=True)
     _add_walk_forward_options(walk)
+    walk.add_argument("--spec", type=Path,
+                      help="verify candidate thresholds, fold settings, and input hashes before testing")
     walk_demo = commands.add_parser("walk-forward-demo", help="run walk-forward on synthetic data")
     walk_demo.add_argument("--data-dir", type=Path, default=Path("data/processed/demo"))
     _add_walk_forward_options(walk_demo)
+    walk_spec = commands.add_parser(
+        "walk-forward-spec-create", help="record walk-forward candidates and input hashes without testing")
+    walk_spec.add_argument("--market", type=Path, required=True)
+    walk_spec.add_argument("--observations", type=Path, required=True)
+    walk_spec.add_argument("--calendar", type=Path, required=True)
+    walk_spec.add_argument("--manifest", type=Path, required=True)
+    _add_walk_forward_options(walk_spec, for_spec=True)
     sensitivity = commands.add_parser("sensitivity", help="stress a prespecified grid on imported data")
     sensitivity.add_argument("--market", type=Path, required=True)
     sensitivity.add_argument("--observations", type=Path, required=True)
@@ -211,6 +225,22 @@ def main(argv: list[str] | None = None) -> int:
                 max_age_days=args.max_age_days, test_start=args.test_start,
             )
             path = create_sensitivity_spec(
+                args.spec_out, market_path=args.market,
+                observations_path=args.observations, calendar_path=args.calendar,
+                manifest_path=args.manifest, settings=settings,
+            )
+            print(path.resolve())
+            return 0
+        if args.command == "walk-forward-spec-create":
+            settings = walk_forward_settings(
+                symbol=args.symbol, source=args.source, metric=args.metric,
+                history=args.history, max_age_days=args.max_age_days,
+                thresholds=[float(value.strip()) for value in args.thresholds.split(",")],
+                initial_train_periods=args.initial_train_periods,
+                test_periods_per_fold=args.test_periods_per_fold,
+                cost_bps=args.cost_bps,
+            )
+            path = create_walk_forward_spec(
                 args.spec_out, market_path=args.market,
                 observations_path=args.observations, calendar_path=args.calendar,
                 manifest_path=args.manifest, settings=settings,
@@ -325,6 +355,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command in {"walk-forward", "walk-forward-demo"}:
             synthetic = args.command == "walk-forward-demo"
+            thresholds = [float(value.strip()) for value in args.thresholds.split(",")]
+            experiment_spec = None
             if synthetic:
                 market_path, observations_path = write_demo_data(args.data_dir)
                 provenance, session_dates = None, None
@@ -333,6 +365,20 @@ def main(argv: list[str] | None = None) -> int:
                 provenance = load_manifest(args.manifest, market_path=market_path,
                                            observations_path=observations_path,
                                            calendar_path=args.calendar)
+                settings = walk_forward_settings(
+                    symbol=args.symbol, source=args.source, metric=args.metric,
+                    history=args.history, max_age_days=args.max_age_days,
+                    thresholds=thresholds,
+                    initial_train_periods=args.initial_train_periods,
+                    test_periods_per_fold=args.test_periods_per_fold,
+                    cost_bps=args.cost_bps,
+                )
+                if args.spec is not None:
+                    experiment_spec = verify_walk_forward_spec(
+                        args.spec, market_path=market_path,
+                        observations_path=observations_path, calendar_path=args.calendar,
+                        manifest_path=args.manifest, settings=settings,
+                    )
             bars = load_market(market_path)
             observations = load_observations(observations_path)
             if not synthetic:
@@ -344,7 +390,6 @@ def main(argv: list[str] | None = None) -> int:
                 bars, observations, symbol=args.symbol, source=args.source,
                 metric=args.metric, history=args.history, max_age_days=args.max_age_days,
             )
-            thresholds = [float(value.strip()) for value in args.thresholds.split(",")]
             result = run_walk_forward(
                 bars, signals, symbol=args.symbol, source=args.source, metric=args.metric,
                 history=args.history, max_age_days=args.max_age_days,
@@ -353,7 +398,8 @@ def main(argv: list[str] | None = None) -> int:
                 cost_bps=args.cost_bps, session_dates=session_dates,
             )
             for output in write_walk_forward(result, args.out, provenance=provenance,
-                                             synthetic=synthetic):
+                                             synthetic=synthetic,
+                                             experiment_spec=experiment_spec):
                 print(output.resolve())
             return 0
         if args.command == "demo":
