@@ -25,7 +25,8 @@ data. The `walk-forward-spec-create` command does not calculate returns;
 creation timestamp is an audit aid, not independent evidence that test outcomes
 were unseen when the plan was made.
 
-The output contains `walk-forward.json` and `walk-forward-periods.csv`. The
+The output contains `walk-forward.json`, `walk-forward-periods.csv`, and an
+offline `index.html` dashboard. The
 JSON records each fold's threshold selection time, latest completed training
 return, chosen threshold, train score, test metrics, overall test metrics, and
 a SHA-256 digest of the period ledger. The first test fold starts in cash;
@@ -33,6 +34,14 @@ subsequent folds carry the actual previous position and charge the correct
 cost when the threshold changes. A final incomplete test block is excluded.
 When supplied, the experiment spec and its exact digest are included in the
 JSON; otherwise `experiment_spec` is `null`.
+
+The dashboard plots only the selected out-of-sample intervals against their
+same-window market benchmark. Its fold ledger shows the threshold choice time,
+latest completed training return time, test session bounds, and fold returns.
+The source panel distinguishes synthetic fixtures from imported data and shows
+provider retrieval times, availability basis, and the optional experiment-spec
+digest. The complete period ledger remains in CSV; the dashboard shows its
+latest 16 intervals and exact SHA-256 digest.
 
 Choose the threshold grid, training length, test block length, source, and
 metric **before** examining test performance. Repeatedly changing these after

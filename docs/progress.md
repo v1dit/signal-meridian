@@ -20,6 +20,8 @@
   source-ledger hashes, local-currency metrics, and an offline dashboard.
 - Expanding-window walk-forward threshold selection with completed-return
   cutoffs, fold transition costs, and auditable JSON/CSV output.
+- Offline walk-forward dashboard showing out-of-sample equity, every fold's
+  selection and training cutoff, source provenance, and spec/ledger hashes.
 - Point-in-time price-momentum baseline aligned with signal periods and charged
   the same execution lag and position-change costs.
 - Prespecified history, threshold, and cost sensitivity grid with common
@@ -43,8 +45,8 @@
 
 ## Next valuable work
 
-1. Add an offline walk-forward dashboard that shows each fold's threshold,
-   completed-training cutoff, test intervals, and synthetic/provenance status.
+1. Add an offline sensitivity dashboard that displays the full prespecified
+   grid without highlighting a test winner.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are

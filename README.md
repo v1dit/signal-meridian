@@ -71,6 +71,7 @@ and compares source coverage when both reports include it.
 For repeated past-only threshold selection, use the
 [walk-forward workflow](docs/walk-forward.md). The synthetic demo runs without
 credentials; imported-data runs use the same manifest and calendar checks.
+Both produce an offline fold dashboard alongside JSON and CSV ledgers.
 
 Ordinary reports also include a [price-momentum baseline](docs/baselines.md)
 on the same return windows and a buy-and-hold benchmark.
