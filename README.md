@@ -73,8 +73,9 @@ For repeated past-only threshold selection, use the
 credentials; imported-data runs use the same manifest and calendar checks.
 Both produce an offline fold dashboard alongside JSON and CSV ledgers.
 
-Ordinary reports also include a [price-momentum baseline](docs/baselines.md)
-on the same return windows and a buy-and-hold benchmark.
+Ordinary reports also include [price momentum and a delayed-attention temporal
+check](docs/baselines.md) on the same return windows and a buy-and-hold
+benchmark. The delayed check is diagnostic, not a formal null test.
 
 Use the [sensitivity workflow](docs/sensitivity.md) to report a prespecified
 grid of signal history, threshold, and trading costs over matched train and

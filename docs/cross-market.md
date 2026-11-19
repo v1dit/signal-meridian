@@ -3,8 +3,9 @@
 Run the same indicator rule separately on a US stock and an Indian stock, using
 each exchange's own adjusted prices, session calendar, alternative-data
 observations, and provenance manifest. Keep the settings identical: source,
-metric, signal policy, history, stale-data limit, threshold, cost, test start, and execution
-rule. A research report includes a SHA-256 digest of its period ledger.
+metric, signal policy, history, stale-data limit, threshold, cost, momentum
+lookback, delayed-attention control lag, test start, and execution rule. A
+research report includes a SHA-256 digest of its period ledger.
 
 ```sh
 PYTHONPATH=src python3 -m indicator_lab.cli run \
@@ -58,6 +59,7 @@ Reddit coverage, company mapping, costs, liquidity, corporate actions, and
 survivorship can all change the interpretation. Fix the rule before observing
 the Indian test set and document that decision separately.
 
-Reports made before the period-ledger digest was added need to be rerun before
-comparison. Generated reports are excluded from Git.
+Reports made before the period-ledger digest or the delayed-attention setting
+was added need to be rerun before comparison. Generated reports are excluded
+from Git.
 

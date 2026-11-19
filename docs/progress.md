@@ -46,11 +46,15 @@
   period end, so delayed backfills and recently captured old values cannot
   masquerade as the current observation. Reports and specs identify the new
   signal policy.
+- Prespecified delayed-attention temporal control for ordinary reports, with
+  a fixed earlier-session lag bound by the experiment spec. Its source times,
+  positions, costs, and matched-window returns are recorded in the period
+  ledger; it is explicitly not a formal null or significance test.
 
 ## Next valuable work
 
-1. Add a prespecified negative-control analysis for the ordinary signal rule,
-   with explicit limitations and no claim of statistical significance.
+1. Compare the delayed-attention control on the same complete shared test
+   windows as the US–India strategy and benchmark, validating its ledger.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are

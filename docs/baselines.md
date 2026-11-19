@@ -1,7 +1,7 @@
 # Baselines on the same return windows
 
-Each ordinary `run` or `demo` report now includes three series for the train
-and test splits:
+Each ordinary `run` or `demo` report includes four series for the train and
+test splits:
 
 - **Signal strategy:** long or cash according to the alternative-data spike
   score, after position-change costs.
@@ -10,11 +10,16 @@ and test splits:
 - **Price momentum:** long when the latest close is at least the close from a
   fixed number of earlier exchange sessions; otherwise cash. It uses the same
   next-close execution lag and position-change cost as the signal strategy.
+- **Delayed attention:** apply the same threshold to the attention score from
+  a fixed number of earlier executable decisions. It starts in cash, holds
+  cash when that earlier score is missing, and uses the same return windows
+  and position-change cost.
 
-Set the momentum lookback before viewing the test period:
+Set the momentum lookback and attention lag before viewing the test period:
 
 ```sh
-PYTHONPATH=src python3 -m indicator_lab.cli demo --momentum-lookback 5
+PYTHONPATH=src python3 -m indicator_lab.cli demo \
+  --momentum-lookback 5 --control-lag-sessions 5
 ```
 
 The momentum score at decision close `i` is
@@ -28,4 +33,14 @@ market-index replacement. Its lookback is fixed by the command, and choosing
 it after seeing test results would invalidate the test. A broad-market index
 baseline requires a separate adjusted index dataset and its own point-in-time
 calendar and provenance.
+
+The delayed-attention check uses the score attached to the decision exactly
+`control_lag_sessions` report rows earlier; each row corresponds to one
+executable exchange session. It does not use a later capture or recompute the
+score with future observations. `periods.csv` records the source decision,
+source availability, position, cost, and return for every control period;
+`summary.json` binds that ledger by SHA-256. Fix the lag before inspecting the
+test set. A lagged score can still predict returns when attention persists, so
+this is a temporal diagnostic, not a formal null experiment, p-value, or proof
+of causal predictive power.
 

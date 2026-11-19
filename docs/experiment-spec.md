@@ -13,18 +13,20 @@ PYTHONPATH=src python3 -m indicator_lab.cli spec-create \
   --calendar data/raw/calendar.csv --manifest data/raw/manifest.json \
   --symbol AAPL --source trends --metric search_interest \
   --history 20 --max-age-days 7 --threshold 1 \
-  --cost-bps 10 --momentum-lookback 5 --test-start 2025-01-01 \
+  --cost-bps 10 --momentum-lookback 5 --control-lag-sessions 5 \
+  --test-start 2025-01-01 \
   --spec-out experiments/aapl-trends-001.json
 ```
 
 The command checks the provenance manifest and stores SHA-256 digests of the
 market, observations, calendar, and manifest files. Its settings include the
 symbol, source, metric, signal history, freshness limit, threshold, position
-change cost, momentum baseline lookback, first test session date, and signal
-policy identifier. The current policy uses the newest available measured period
-and measures freshness from its `observed_at` timestamp. A spec created under
-an older signal policy will fail verification and needs a new research plan
-before another test evaluation.
+change cost, momentum baseline lookback, delayed-attention control lag, first
+test session date, and signal policy identifier. The current policy uses the
+newest available measured period and measures freshness from its `observed_at`
+timestamp. A spec created under an older signal policy or without the control
+lag will fail verification and needs a new research plan before another test
+evaluation.
 
 Use the same values and the saved spec when running the imported analysis:
 
@@ -34,7 +36,8 @@ PYTHONPATH=src python3 -m indicator_lab.cli run \
   --calendar data/raw/calendar.csv --manifest data/raw/manifest.json \
   --symbol AAPL --source trends --metric search_interest \
   --history 20 --max-age-days 7 --threshold 1 \
-  --cost-bps 10 --momentum-lookback 5 --test-start 2025-01-01 \
+  --cost-bps 10 --momentum-lookback 5 --control-lag-sessions 5 \
+  --test-start 2025-01-01 \
   --spec experiments/aapl-trends-001.json
 ```
 
