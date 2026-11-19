@@ -67,6 +67,11 @@ class WalkForwardTests(unittest.TestCase):
             self.assertGreater(len(payload["folds"]), 1)
             self.assertEqual(payload["periods_sha256"],
                              sha256_file(output / "walk-forward-periods.csv"))
+            html = (output / "index.html").read_text()
+            self.assertIn("SYNTHETIC DEMO · NOT MARKET EVIDENCE", html)
+            self.assertIn("Latest completed training return", html)
+            self.assertIn(payload["folds"][0]["threshold_chosen_at"], html)
+            self.assertIn("Cumulative out-of-sample equity", html)
 
 
 if __name__ == "__main__":

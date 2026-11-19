@@ -112,6 +112,8 @@ class ProvenanceTests(unittest.TestCase):
         self.assertIn("Example adjusted-price export", (self.output / "index.html").read_text())
 
     def test_walk_forward_imported_path_uses_same_provenance_checks(self):
+        self.manifest["market"]["provider"] = "Example <script>alert(1)</script> export"
+        self.save_manifest()
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(main([
                 "walk-forward", "--market", str(self.market),
@@ -124,6 +126,10 @@ class ProvenanceTests(unittest.TestCase):
         payload = json.loads((self.output / "walk-forward.json").read_text())
         self.assertFalse(payload["synthetic"])
         self.assertEqual(payload["provenance"], self.manifest)
+        html = (self.output / "index.html").read_text()
+        self.assertIn("IMPORTED DATA · VERIFY SOURCE CLAIMS", html)
+        self.assertIn("Example &lt;script&gt;alert(1)&lt;/script&gt; export", html)
+        self.assertNotIn("<script>alert(1)</script>", html)
 
     def test_sensitivity_imported_path_requires_split_and_records_provenance(self):
         arguments = [
@@ -317,6 +323,7 @@ class ProvenanceTests(unittest.TestCase):
         report = json.loads((self.output / "walk-forward.json").read_text())
         self.assertEqual(report["experiment_spec"]["sha256"], sha256_file(spec_path))
         self.assertEqual(report["experiment_spec"]["payload"], spec)
+        self.assertIn(sha256_file(spec_path), (self.output / "index.html").read_text())
 
 
 if __name__ == "__main__":

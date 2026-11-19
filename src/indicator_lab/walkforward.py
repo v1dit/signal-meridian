@@ -12,6 +12,7 @@ from .metrics import series_metrics
 from .models import BacktestRow, MarketBar, Signal
 from .provenance import sha256_file
 from .signals import SIGNAL_POLICY
+from .walkforward_dashboard import write_walk_forward_dashboard
 
 
 def validated_thresholds(thresholds: list[float]) -> list[float]:
@@ -132,7 +133,7 @@ def run_walk_forward(
 def write_walk_forward(result: dict, directory: str | Path, *,
                        provenance: dict | None = None,
                        synthetic: bool = False,
-                       experiment_spec: dict | None = None) -> tuple[Path, Path]:
+                       experiment_spec: dict | None = None) -> tuple[Path, Path, Path]:
     if not synthetic and provenance is None:
         raise ValueError("imported-data walk-forward report requires provenance")
     if synthetic and experiment_spec is not None:
@@ -141,6 +142,7 @@ def write_walk_forward(result: dict, directory: str | Path, *,
     directory.mkdir(parents=True, exist_ok=True)
     csv_path = directory / "walk-forward-periods.csv"
     json_path = directory / "walk-forward.json"
+    html_path = directory / "index.html"
     with csv_path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(result["periods"][0]))
         writer.writeheader()
@@ -151,4 +153,5 @@ def write_walk_forward(result: dict, directory: str | Path, *,
     payload["experiment_spec"] = experiment_spec
     payload["periods_sha256"] = sha256_file(csv_path)
     json_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-    return json_path, csv_path
+    write_walk_forward_dashboard(result, payload, html_path)
+    return json_path, csv_path, html_path
