@@ -61,6 +61,28 @@ class CoverageTests(unittest.TestCase):
                              metric="interest", history=2, max_age_days=1,
                              test_start=date(2026, 1, 9))
 
+    def test_recent_capture_of_old_periods_remains_stale(self):
+        bars = [MarketBar("ABC", BASE + timedelta(days=index, hours=21), 100.0)
+                for index in range(7)]
+        captured = BASE + timedelta(days=4, hours=18)
+        items = [Observation("trends", "ABC", "interest",
+                             BASE + timedelta(days=index, hours=18),
+                             captured, float(index))
+                 for index in range(3)]
+        signals = build_spike_signals(bars, items, symbol="ABC", source="trends",
+                                      metric="interest", history=2, max_age_days=1)
+        self.assertEqual(signals, [])
+        result = analyze_coverage(bars, items, signals, symbol="ABC", source="trends",
+                                  metric="interest", history=2, max_age_days=1,
+                                  test_start=date(2026, 1, 9))
+        row = result["rows"][4]
+        self.assertEqual(row["status"], "stale")
+        self.assertEqual(row["available_observations"], 3)
+        self.assertEqual(row["latest_observed_at"],
+                         (BASE + timedelta(days=2, hours=18)).isoformat())
+        self.assertEqual(row["latest_available_at"], captured.isoformat())
+        self.assertGreater(row["age_days"], 2)
+
     def test_synthetic_cli_writes_auditable_coverage_only_report(self):
         with tempfile.TemporaryDirectory() as folder:
             output = Path(folder) / "report"

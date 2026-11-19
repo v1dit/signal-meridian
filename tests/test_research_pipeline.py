@@ -66,6 +66,29 @@ class SignalTests(unittest.TestCase):
                                       source="trends", metric="interest", history=2)
         self.assertEqual(signals[0].score, 17.0)
 
+    def test_delayed_backfill_does_not_replace_latest_measured_period(self):
+        bars = [bar(day, 100) for day in range(7)]
+        observations = [observation(0, 10), observation(1, 20),
+                        observation(2, 40), observation(-1, 1000, lag_days=4)]
+        signals = build_spike_signals(bars, observations, symbol="ABC",
+                                      source="trends", metric="interest",
+                                      history=2, max_age_days=2)
+        self.assertEqual([signal.decision_at for signal in signals],
+                         [bars[2].close_at, bars[3].close_at])
+        self.assertEqual([signal.value for signal in signals], [40, 40])
+        self.assertEqual([signal.score for signal in signals], [5, 5])
+
+    def test_late_prior_period_enters_baseline_in_measured_order(self):
+        bars = [bar(day, 100) for day in range(6)]
+        observations = [observation(0, 10), observation(2, 30),
+                        observation(3, 100), observation(1, 20, lag_days=3)]
+        signals = build_spike_signals(bars, observations, symbol="ABC",
+                                      source="trends", metric="interest",
+                                      history=2, max_age_days=2)
+        by_decision = {signal.decision_at: signal for signal in signals}
+        self.assertEqual(by_decision[bars[3].close_at].score, 8)
+        self.assertEqual(by_decision[bars[4].close_at].score, 15)
+
 
 class BacktestTests(unittest.TestCase):
     def test_trade_uses_next_close_and_next_return(self):

@@ -185,6 +185,7 @@ class ProvenanceTests(unittest.TestCase):
         spec = json.loads(spec_path.read_text())
         self.assertEqual(spec["inputs"]["observations_sha256"], sha256_file(self.observations))
         self.assertEqual(spec["settings"]["test_start"], "2026-01-10")
+        self.assertEqual(spec["settings"]["signal_policy"], "observed_period_asof_v2")
         self.assertIsNotNone(parse_timestamp(spec["created_at"]).tzinfo)
         with contextlib.redirect_stderr(io.StringIO()):
             with self.assertRaises(SystemExit):

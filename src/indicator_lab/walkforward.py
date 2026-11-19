@@ -11,6 +11,7 @@ from .backtest import run_backtest
 from .metrics import series_metrics
 from .models import BacktestRow, MarketBar, Signal
 from .provenance import sha256_file
+from .signals import SIGNAL_POLICY
 
 
 def validated_thresholds(thresholds: list[float]) -> list[float]:
@@ -112,6 +113,7 @@ def run_walk_forward(
         })
     return {
         "config": {"symbol": symbol.upper(), "source": source.lower(),
+                   "signal_policy": SIGNAL_POLICY,
                    "metric": metric.lower(), "history": history,
                    "max_age_days": max_age_days, "thresholds": candidates,
                    "initial_train_periods": initial_train_periods,

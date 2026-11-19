@@ -11,6 +11,7 @@ from .coverage import write_coverage_csv
 from .metrics import equity_curve, series_metrics, summarize
 from .models import BacktestRow
 from .provenance import sha256_file
+from .signals import SIGNAL_POLICY
 
 
 def _percent(value: float | int | None) -> str:
@@ -64,6 +65,7 @@ def write_report(
                         if split == "all" or row.split == split]
             summary[split]["momentum"] = series_metrics(selected)
     config = {"symbol": rows[0].symbol, "source": source, "metric": metric,
+              "signal_policy": SIGNAL_POLICY,
               "test_start": test_start.isoformat(), "threshold": threshold,
               "history": history, "max_age_days": max_age_days,
               "momentum_lookback": momentum_lookback,

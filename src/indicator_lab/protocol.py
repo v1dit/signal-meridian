@@ -8,6 +8,7 @@ from pathlib import Path
 from .io import parse_timestamp
 from .provenance import load_manifest, sha256_file
 from .sensitivity import validated_grid
+from .signals import SIGNAL_POLICY
 from .walkforward import validated_thresholds
 
 
@@ -20,7 +21,8 @@ def run_settings(*, symbol: str, source: str, metric: str, history: int,
         raise ValueError("invalid history, freshness limit, or momentum lookback")
     if not isfinite(threshold) or not isfinite(cost_bps) or cost_bps < 0:
         raise ValueError("threshold and cost must be finite; cost must be nonnegative")
-    return {"symbol": symbol.upper(), "source": source.lower(),
+    return {"signal_policy": SIGNAL_POLICY,
+            "symbol": symbol.upper(), "source": source.lower(),
             "metric": metric.lower(), "history": history,
             "max_age_days": max_age_days, "threshold": threshold,
             "cost_bps": cost_bps, "momentum_lookback": momentum_lookback,
@@ -36,7 +38,8 @@ def sensitivity_settings(*, symbol: str, source: str, metric: str,
     if max_age_days < 0:
         raise ValueError("max_age_days must be nonnegative")
     histories, thresholds, costs_bps = validated_grid(histories, thresholds, costs_bps)
-    return {"symbol": symbol.upper(), "source": source.lower(),
+    return {"signal_policy": SIGNAL_POLICY,
+            "symbol": symbol.upper(), "source": source.lower(),
             "metric": metric.lower(), "histories": histories,
             "thresholds": thresholds, "costs_bps": costs_bps,
             "max_age_days": max_age_days, "test_start": test_start.isoformat()}
@@ -54,7 +57,8 @@ def walk_forward_settings(*, symbol: str, source: str, metric: str,
         raise ValueError("initial_train_periods must be >=2 and test_periods_per_fold >=1")
     if not isfinite(cost_bps) or cost_bps < 0:
         raise ValueError("cost_bps must be finite and nonnegative")
-    return {"symbol": symbol.upper(), "source": source.lower(),
+    return {"signal_policy": SIGNAL_POLICY,
+            "symbol": symbol.upper(), "source": source.lower(),
             "metric": metric.lower(), "history": history,
             "max_age_days": max_age_days,
             "thresholds": validated_thresholds(thresholds),

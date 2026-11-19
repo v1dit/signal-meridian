@@ -8,6 +8,8 @@ from pathlib import Path
 
 from .models import MarketBar, Observation, Signal
 from .provenance import sha256_file
+from .signals import SIGNAL_POLICY
+from .timeline import ObservationTimeline
 
 
 STATUSES = ("usable", "insufficient_history", "stale", "no_observation")
@@ -41,22 +43,20 @@ def analyze_coverage(
         raise ValueError("coverage needs at least three market bars")
     if session_dates is not None and any(bar.close_at not in session_dates for bar in selected):
         raise ValueError("session dates do not cover every market bar")
-    series = sorted((item for item in observations
-                     if (item.symbol, item.source, item.metric) == (symbol, source, metric)),
-                    key=lambda item: (item.available_at, item.observed_at))
+    timeline = ObservationTimeline([
+        item for item in observations
+        if (item.symbol, item.source, item.metric) == (symbol, source, metric)
+    ])
     signal_times = {item.decision_at for item in signals if item.symbol == symbol
                     and item.source == source and item.metric == metric}
     rows = []
-    available_count = 0
     for decision, execution in zip(selected[:-2], selected[1:-1]):
-        while (available_count < len(series)
-               and series[available_count].available_at <= decision.close_at):
-            available_count += 1
-        latest = series[available_count - 1] if available_count else None
-        age = decision.close_at - latest.available_at if latest else None
+        timeline.advance(decision.close_at)
+        latest = timeline.latest
+        age = decision.close_at - latest.observed_at if latest else None
         if latest is None:
             status = "no_observation"
-        elif available_count <= history:
+        elif timeline.count <= history:
             status = "insufficient_history"
         elif age > timedelta(days=max_age_days):
             status = "stale"
@@ -72,7 +72,7 @@ def analyze_coverage(
             "session_date": session.isoformat(),
             "split": "test" if session >= test_start else "train",
             "status": status,
-            "available_observations": available_count,
+            "available_observations": timeline.count,
             "latest_observed_at": latest.observed_at.isoformat() if latest else "",
             "latest_available_at": latest.available_at.isoformat() if latest else "",
             "age_days": age.total_seconds() / 86_400 if age is not None else "",
@@ -88,7 +88,7 @@ def analyze_coverage(
             "statuses": counts,
         }
     return {
-        "definition": "all executable decision sessions; source records available by decision close; split by execution session",
+        "definition": "all executable decision sessions; source records available by decision close; newest observed period determines freshness; split by execution session",
         "summary": summary,
         "rows": rows,
     }
@@ -130,6 +130,7 @@ def write_coverage_diagnostic(
     digest = write_coverage_csv(result, csv_path)
     payload = {
         "config": {"symbol": symbol.upper(), "source": source.lower(),
+                   "signal_policy": SIGNAL_POLICY,
                    "metric": metric.lower(), "history": history,
                    "max_age_days": max_age_days, "test_start": test_start.isoformat()},
         "definition": result["definition"],

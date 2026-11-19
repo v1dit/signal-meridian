@@ -10,7 +10,7 @@ from .backtest import run_backtest
 from .metrics import series_metrics
 from .models import MarketBar, Observation
 from .provenance import sha256_file
-from .signals import build_spike_signals
+from .signals import SIGNAL_POLICY, build_spike_signals
 
 
 def validated_grid(histories: list[int], thresholds: list[float],
@@ -101,6 +101,7 @@ def run_sensitivity(
         })
     return {
         "config": {"symbol": symbol.upper(), "source": source.lower(),
+                   "signal_policy": SIGNAL_POLICY,
                    "metric": metric.lower(), "test_start": test_start.isoformat(),
                    "histories": histories, "thresholds": thresholds,
                    "costs_bps": costs_bps, "max_age_days": max_age_days,
