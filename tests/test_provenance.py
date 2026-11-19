@@ -247,6 +247,41 @@ class ProvenanceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "input hashes do not match"):
             verify_run_spec(spec_path, settings=settings, **inputs)
 
+    def test_sensitivity_spec_binds_grid_before_test_results(self):
+        spec_path = self.manifest_path.with_name("sensitivity-spec.json")
+        base = ["--market", str(self.market), "--observations", str(self.observations),
+                "--calendar", str(self.calendar), "--manifest", str(self.manifest_path),
+                "--symbol", "ABC", "--source", "trends", "--metric", "interest",
+                "--test-start", "2026-01-10"]
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main([
+                "sensitivity-spec-create", *base, "--histories", "3,2",
+                "--thresholds", "1,0", "--costs-bps", "10,0",
+                "--spec-out", str(spec_path),
+            ]), 0)
+        self.assertFalse(self.output.exists())
+        spec = json.loads(spec_path.read_text())
+        self.assertEqual(spec["analysis"], "sensitivity")
+        self.assertEqual(spec["settings"]["histories"], [2, 3])
+        with contextlib.redirect_stderr(io.StringIO()) as errors:
+            with self.assertRaises(SystemExit):
+                main([
+                    "sensitivity", *base, "--histories", "2,3",
+                    "--thresholds", "0,2", "--costs-bps", "0,10",
+                    "--spec", str(spec_path), "--out", str(self.output),
+                ])
+        self.assertIn("settings do not match", errors.getvalue())
+        self.assertFalse(self.output.exists())
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main([
+                "sensitivity", *base, "--histories", "2,3",
+                "--thresholds", "0,1", "--costs-bps", "0,10",
+                "--spec", str(spec_path), "--out", str(self.output),
+            ]), 0)
+        report = json.loads((self.output / "sensitivity.json").read_text())
+        self.assertEqual(report["experiment_spec"]["sha256"], sha256_file(spec_path))
+        self.assertEqual(report["experiment_spec"]["payload"], spec)
+
 
 if __name__ == "__main__":
     unittest.main()

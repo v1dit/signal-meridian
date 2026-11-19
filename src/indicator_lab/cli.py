@@ -11,7 +11,8 @@ from .compare import compare_reports
 from .coverage import analyze_coverage, write_coverage_diagnostic
 from .demo import write_demo_data
 from .io import load_market, load_observations
-from .protocol import create_run_spec, run_settings, verify_run_spec
+from .protocol import (create_run_spec, create_sensitivity_spec, run_settings,
+                       sensitivity_settings, verify_run_spec, verify_sensitivity_spec)
 from .provenance import load_manifest
 from .reddit import convert_reddit_capture
 from .report import write_report
@@ -69,8 +70,8 @@ def _add_walk_forward_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--out", type=Path, default=Path("reports/generated/walk-forward"))
 
 
-def _add_sensitivity_options(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--symbol", default="DEMO")
+def _add_sensitivity_options(parser: argparse.ArgumentParser, *, for_spec: bool = False) -> None:
+    parser.add_argument("--symbol", required=for_spec, default=None if for_spec else "DEMO")
     parser.add_argument("--source", default="trends")
     parser.add_argument("--metric", default="search_interest")
     parser.add_argument("--max-age-days", type=int, default=7)
@@ -80,9 +81,12 @@ def _add_sensitivity_options(parser: argparse.ArgumentParser) -> None:
                         help="comma-separated score thresholds fixed before testing")
     parser.add_argument("--costs-bps", default="0,10,25",
                         help="comma-separated one-way position-change costs in basis points")
-    parser.add_argument("--test-start", type=date.fromisoformat,
+    parser.add_argument("--test-start", type=date.fromisoformat, required=for_spec,
                         help="first out-of-sample exchange session date; required for imported data")
-    parser.add_argument("--out", type=Path, default=Path("reports/generated/sensitivity"))
+    if for_spec:
+        parser.add_argument("--spec-out", type=Path, required=True)
+    else:
+        parser.add_argument("--out", type=Path, default=Path("reports/generated/sensitivity"))
 
 
 def _add_coverage_options(parser: argparse.ArgumentParser) -> None:
@@ -161,9 +165,18 @@ def main(argv: list[str] | None = None) -> int:
     sensitivity.add_argument("--calendar", type=Path, required=True)
     sensitivity.add_argument("--manifest", type=Path, required=True)
     _add_sensitivity_options(sensitivity)
+    sensitivity.add_argument("--spec", type=Path,
+                             help="verify a prespecified grid and source hashes before testing")
     sensitivity_demo = commands.add_parser("sensitivity-demo", help="stress a synthetic grid")
     sensitivity_demo.add_argument("--data-dir", type=Path, default=Path("data/processed/demo"))
     _add_sensitivity_options(sensitivity_demo)
+    sensitivity_spec = commands.add_parser(
+        "sensitivity-spec-create", help="record a sensitivity grid and input hashes without testing")
+    sensitivity_spec.add_argument("--market", type=Path, required=True)
+    sensitivity_spec.add_argument("--observations", type=Path, required=True)
+    sensitivity_spec.add_argument("--calendar", type=Path, required=True)
+    sensitivity_spec.add_argument("--manifest", type=Path, required=True)
+    _add_sensitivity_options(sensitivity_spec, for_spec=True)
     coverage = commands.add_parser("coverage", help="diagnose imported source availability without a backtest")
     coverage.add_argument("--market", type=Path, required=True)
     coverage.add_argument("--observations", type=Path, required=True)
@@ -183,6 +196,21 @@ def main(argv: list[str] | None = None) -> int:
                 momentum_lookback=args.momentum_lookback, test_start=args.test_start,
             )
             path = create_run_spec(
+                args.spec_out, market_path=args.market,
+                observations_path=args.observations, calendar_path=args.calendar,
+                manifest_path=args.manifest, settings=settings,
+            )
+            print(path.resolve())
+            return 0
+        if args.command == "sensitivity-spec-create":
+            settings = sensitivity_settings(
+                symbol=args.symbol, source=args.source, metric=args.metric,
+                histories=[int(value.strip()) for value in args.histories.split(",")],
+                thresholds=[float(value.strip()) for value in args.thresholds.split(",")],
+                costs_bps=[float(value.strip()) for value in args.costs_bps.split(",")],
+                max_age_days=args.max_age_days, test_start=args.test_start,
+            )
+            path = create_sensitivity_spec(
                 args.spec_out, market_path=args.market,
                 observations_path=args.observations, calendar_path=args.calendar,
                 manifest_path=args.manifest, settings=settings,
@@ -250,6 +278,10 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command in {"sensitivity", "sensitivity-demo"}:
             synthetic = args.command == "sensitivity-demo"
+            histories = [int(value.strip()) for value in args.histories.split(",")]
+            thresholds = [float(value.strip()) for value in args.thresholds.split(",")]
+            costs_bps = [float(value.strip()) for value in args.costs_bps.split(",")]
+            experiment_spec = None
             if synthetic:
                 market_path, observations_path = write_demo_data(args.data_dir)
                 provenance, session_dates = None, None
@@ -260,6 +292,17 @@ def main(argv: list[str] | None = None) -> int:
                 provenance = load_manifest(args.manifest, market_path=market_path,
                                            observations_path=observations_path,
                                            calendar_path=args.calendar)
+                settings = sensitivity_settings(
+                    symbol=args.symbol, source=args.source, metric=args.metric,
+                    histories=histories, thresholds=thresholds, costs_bps=costs_bps,
+                    max_age_days=args.max_age_days, test_start=args.test_start,
+                )
+                if args.spec is not None:
+                    experiment_spec = verify_sensitivity_spec(
+                        args.spec, market_path=market_path,
+                        observations_path=observations_path, calendar_path=args.calendar,
+                        manifest_path=args.manifest, settings=settings,
+                    )
             bars = load_market(market_path)
             observations = load_observations(observations_path)
             if not synthetic:
@@ -271,13 +314,13 @@ def main(argv: list[str] | None = None) -> int:
                 bars, observations, symbol=args.symbol, source=args.source,
                 metric=args.metric,
                 test_start=args.test_start or date(2024, 7, 1),
-                histories=[int(value.strip()) for value in args.histories.split(",")],
-                thresholds=[float(value.strip()) for value in args.thresholds.split(",")],
-                costs_bps=[float(value.strip()) for value in args.costs_bps.split(",")],
+                histories=histories, thresholds=thresholds,
+                costs_bps=costs_bps,
                 max_age_days=args.max_age_days, session_dates=session_dates,
             )
             for output in write_sensitivity(result, args.out, provenance=provenance,
-                                            synthetic=synthetic):
+                                            synthetic=synthetic,
+                                            experiment_spec=experiment_spec):
                 print(output.resolve())
             return 0
         if args.command in {"walk-forward", "walk-forward-demo"}:

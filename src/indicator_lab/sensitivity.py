@@ -13,6 +13,26 @@ from .provenance import sha256_file
 from .signals import build_spike_signals
 
 
+def validated_grid(histories: list[int], thresholds: list[float],
+                   costs_bps: list[float]) -> tuple[list[int], list[float], list[float]]:
+    """Normalize the prespecified grid without evaluating outcomes."""
+    if not histories or len(set(histories)) != len(histories) or any(
+        isinstance(value, bool) or not isinstance(value, int) or value < 2 for value in histories
+    ):
+        raise ValueError("histories must be unique integers of at least two")
+    if not thresholds or len(set(thresholds)) != len(thresholds) or any(
+        not isfinite(value) for value in thresholds
+    ):
+        raise ValueError("thresholds must be unique finite numbers")
+    if not costs_bps or len(set(costs_bps)) != len(costs_bps) or any(
+        not isfinite(value) or value < 0 for value in costs_bps
+    ):
+        raise ValueError("costs_bps must be unique finite nonnegative numbers")
+    if len(histories) * len(thresholds) * len(costs_bps) > 200:
+        raise ValueError("sensitivity grid exceeds 200 scenarios")
+    return sorted(histories), sorted(thresholds), sorted(costs_bps)
+
+
 def run_sensitivity(
     bars: list[MarketBar],
     observations: list[Observation],
@@ -28,28 +48,15 @@ def run_sensitivity(
     session_dates: dict[datetime, date] | None = None,
 ) -> dict:
     """Report every grid cell on identical return windows; select no winner."""
-    if not histories or len(set(histories)) != len(histories) or any(
-        isinstance(value, bool) or not isinstance(value, int) or value < 2 for value in histories
-    ):
-        raise ValueError("histories must be unique integers of at least two")
-    if not thresholds or len(set(thresholds)) != len(thresholds) or any(
-        not isfinite(value) for value in thresholds
-    ):
-        raise ValueError("thresholds must be unique finite numbers")
-    if not costs_bps or len(set(costs_bps)) != len(costs_bps) or any(
-        not isfinite(value) or value < 0 for value in costs_bps
-    ):
-        raise ValueError("costs_bps must be unique finite nonnegative numbers")
-    if len(histories) * len(thresholds) * len(costs_bps) > 200:
-        raise ValueError("sensitivity grid exceeds 200 scenarios")
+    histories, thresholds, costs_bps = validated_grid(histories, thresholds, costs_bps)
     scenarios = []
-    for history in sorted(histories):
+    for history in histories:
         signals = build_spike_signals(
             bars, observations, symbol=symbol, source=source, metric=metric,
             history=history, max_age_days=max_age_days,
         )
-        for threshold in sorted(thresholds):
-            for cost in sorted(costs_bps):
+        for threshold in thresholds:
+            for cost in costs_bps:
                 rows = run_backtest(
                     bars, signals, symbol=symbol, test_start=test_start,
                     threshold=threshold, cost_bps=cost, session_dates=session_dates,
@@ -95,8 +102,8 @@ def run_sensitivity(
     return {
         "config": {"symbol": symbol.upper(), "source": source.lower(),
                    "metric": metric.lower(), "test_start": test_start.isoformat(),
-                   "histories": sorted(histories), "thresholds": sorted(thresholds),
-                   "costs_bps": sorted(costs_bps), "max_age_days": max_age_days,
+                   "histories": histories, "thresholds": thresholds,
+                   "costs_bps": costs_bps, "max_age_days": max_age_days,
                    "purpose": "descriptive stress analysis; no best scenario selected"},
         "common_window": {"first_execution": common_start.isoformat(),
                           "last_period_end": common_end.isoformat(),
@@ -108,9 +115,12 @@ def run_sensitivity(
 
 def write_sensitivity(result: dict, directory: str | Path, *,
                       provenance: dict | None = None,
-                      synthetic: bool = False) -> tuple[Path, Path]:
+                      synthetic: bool = False,
+                      experiment_spec: dict | None = None) -> tuple[Path, Path]:
     if not synthetic and provenance is None:
         raise ValueError("imported-data sensitivity report requires provenance")
+    if synthetic and experiment_spec is not None:
+        raise ValueError("synthetic sensitivity cannot attach an imported-data experiment spec")
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     csv_path = directory / "sensitivity-grid.csv"
@@ -124,5 +134,6 @@ def write_sensitivity(result: dict, directory: str | Path, *,
     payload["grid_sha256"] = sha256_file(csv_path)
     payload["provenance"] = provenance
     payload["synthetic"] = synthetic
+    payload["experiment_spec"] = experiment_spec
     json_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     return json_path, csv_path

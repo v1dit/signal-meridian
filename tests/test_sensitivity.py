@@ -69,6 +69,7 @@ class SensitivityTests(unittest.TestCase):
                 rows = list(csv.DictReader(handle))
             self.assertTrue(report["synthetic"])
             self.assertIsNone(report["provenance"])
+            self.assertIsNone(report["experiment_spec"])
             self.assertEqual(report["grid_count"], len(rows))
             self.assertEqual(report["grid_sha256"], sha256_file(out / "sensitivity-grid.csv"))
             self.assertIn("no best scenario selected", report["config"]["purpose"])
