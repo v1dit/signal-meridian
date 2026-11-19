@@ -28,6 +28,8 @@
   executable periods, train/test metrics, and hash-bound CSV/JSON outputs.
 - Offline sensitivity dashboard with every candidate shown in a matched-window
   matrix and full ledger, without selecting or emphasizing a test winner.
+- Sensitivity breadth diagnostic that counts above/equal/below benchmark rules
+  at each cost and across all costs, with an explicit correlated-tests caveat.
 - Point-in-time source coverage by executable session, including warm-up,
   stale, and absent observations, with a hash-bound ledger and dashboard view.
 - Cross-market coverage comparison on each market's complete return intervals
@@ -47,8 +49,8 @@
 
 ## Next valuable work
 
-1. Add a research report diagnostic for multiple tested rules and avoid
-   presenting a favorable sensitivity cell as confirmatory evidence.
+1. Add a prespecified negative-control analysis for the ordinary signal rule,
+   with explicit limitations and no claim of statistical significance.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are

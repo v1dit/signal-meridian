@@ -60,6 +60,15 @@ cost. It preserves candidate order and highlights no test winner. Its audit
 panel shows provider retrieval times, the optional experiment-spec digest, and
 the exact grid CSV digest.
 
+The JSON and dashboard also include a grid-breadth diagnostic: at each tested
+cost, they count unique history–threshold rules above, equal to, and below the
+same market benchmark, plus counts that remain above or below at every tested
+cost. This makes a single favorable cell harder to mistake for the entire
+result. Rules share a source and return windows, so these are correlated counts,
+not independent trials, p-values, or a multiple-testing correction. A strategy
+can beat a falling benchmark by holding cash without proving that attention
+predicts returns.
+
 Synthetic output demonstrates the mechanics only. A real-data interpretation
 also needs representative source coverage, source licensing, timestamp
 evidence, adjusted prices, and a split that was held back before analysis.

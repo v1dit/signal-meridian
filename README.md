@@ -80,7 +80,8 @@ Use the [sensitivity workflow](docs/sensitivity.md) to report a prespecified
 grid of signal history, threshold, and trading costs over matched train and
 test return windows. It reports every scenario without choosing a test winner.
 The offline sensitivity dashboard shows the complete grid on a shared color
-scale, with the full CSV ledger alongside it.
+scale, with the full CSV ledger and a descriptive count of rules above and
+below the common benchmark alongside it.
 
 Ordinary reports include [source coverage diagnostics](docs/coverage.md) for
 every executable decision, including signal warm-up and stale-data periods.
