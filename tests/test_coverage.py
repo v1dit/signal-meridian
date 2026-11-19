@@ -1,8 +1,15 @@
+import contextlib
+import io
+import json
+import tempfile
 import unittest
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
+from indicator_lab.cli import main
 from indicator_lab.coverage import analyze_coverage
 from indicator_lab.models import MarketBar, Observation
+from indicator_lab.provenance import sha256_file
 from indicator_lab.signals import build_spike_signals
 
 
@@ -53,6 +60,20 @@ class CoverageTests(unittest.TestCase):
             analyze_coverage(bars, items, [], symbol="ABC", source="trends",
                              metric="interest", history=2, max_age_days=1,
                              test_start=date(2026, 1, 9))
+
+    def test_synthetic_cli_writes_auditable_coverage_only_report(self):
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder) / "report"
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main([
+                    "coverage-demo", "--data-dir", str(Path(folder) / "data"),
+                    "--out", str(output),
+                ]), 0)
+            payload = json.loads((output / "coverage.json").read_text())
+            self.assertTrue(payload["synthetic"])
+            self.assertFalse(payload["backtest_performed"])
+            self.assertEqual(payload["ledger_sha256"], sha256_file(output / "coverage.csv"))
+            self.assertIn("NOT MARKET EVIDENCE", (output / "index.html").read_text())
 
 
 if __name__ == "__main__":

@@ -7,6 +7,7 @@ from datetime import date
 from html import escape
 from pathlib import Path
 
+from .coverage import write_coverage_csv
 from .metrics import equity_curve, series_metrics, summarize
 from .models import BacktestRow
 from .provenance import sha256_file
@@ -78,13 +79,9 @@ def write_report(
                "metrics": summary, "periods": len(rows),
                "periods_sha256": sha256_file(csv_path)}
     if coverage is not None:
-        with coverage_path.open("w", newline="", encoding="utf-8") as handle:
-            writer = csv.DictWriter(handle, fieldnames=list(coverage["rows"][0]))
-            writer.writeheader()
-            writer.writerows(coverage["rows"])
         payload["coverage"] = {"definition": coverage["definition"],
                                "summary": coverage["summary"],
-                               "ledger_sha256": sha256_file(coverage_path)}
+                               "ledger_sha256": write_coverage_csv(coverage, coverage_path)}
     json_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
     strategy = equity_curve(rows, "net_return")

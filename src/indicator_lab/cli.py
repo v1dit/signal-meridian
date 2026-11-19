@@ -8,7 +8,7 @@ from .backtest import run_backtest
 from .baselines import aligned_momentum_returns
 from .calendar import load_calendar, validate_market_calendar
 from .compare import compare_reports
-from .coverage import analyze_coverage
+from .coverage import analyze_coverage, write_coverage_diagnostic
 from .demo import write_demo_data
 from .io import load_market, load_observations
 from .provenance import load_manifest
@@ -84,6 +84,17 @@ def _add_sensitivity_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--out", type=Path, default=Path("reports/generated/sensitivity"))
 
 
+def _add_coverage_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--symbol", default="DEMO")
+    parser.add_argument("--source", default="trends")
+    parser.add_argument("--metric", default="search_interest")
+    parser.add_argument("--history", type=_positive_int, default=20)
+    parser.add_argument("--max-age-days", type=int, default=7)
+    parser.add_argument("--test-start", type=date.fromisoformat,
+                        help="first out-of-sample exchange session date; required for imported data")
+    parser.add_argument("--out", type=Path, default=Path("reports/generated/coverage"))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="indicator-lab", description="Point-in-time signal research")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -135,6 +146,15 @@ def main(argv: list[str] | None = None) -> int:
     sensitivity_demo = commands.add_parser("sensitivity-demo", help="stress a synthetic grid")
     sensitivity_demo.add_argument("--data-dir", type=Path, default=Path("data/processed/demo"))
     _add_sensitivity_options(sensitivity_demo)
+    coverage = commands.add_parser("coverage", help="diagnose imported source availability without a backtest")
+    coverage.add_argument("--market", type=Path, required=True)
+    coverage.add_argument("--observations", type=Path, required=True)
+    coverage.add_argument("--calendar", type=Path, required=True)
+    coverage.add_argument("--manifest", type=Path, required=True)
+    _add_coverage_options(coverage)
+    coverage_demo = commands.add_parser("coverage-demo", help="diagnose synthetic source availability")
+    coverage_demo.add_argument("--data-dir", type=Path, default=Path("data/processed/demo"))
+    _add_coverage_options(coverage_demo)
     args = parser.parse_args(argv)
     try:
         if args.command == "trends-import":
@@ -157,6 +177,43 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "compare":
             for output in compare_reports(args.us, args.india, args.out):
+                print(output.resolve())
+            return 0
+        if args.command in {"coverage", "coverage-demo"}:
+            synthetic = args.command == "coverage-demo"
+            if synthetic:
+                market_path, observations_path = write_demo_data(args.data_dir)
+                provenance, session_dates = None, None
+            else:
+                if args.test_start is None:
+                    raise ValueError("--test-start is required for imported-data coverage")
+                market_path, observations_path = args.market, args.observations
+                provenance = load_manifest(args.manifest, market_path=market_path,
+                                           observations_path=observations_path,
+                                           calendar_path=args.calendar)
+            bars = load_market(market_path)
+            observations = load_observations(observations_path)
+            if not synthetic:
+                sessions = load_calendar(args.calendar,
+                                         exchange=provenance["calendar"]["exchange"],
+                                         timezone=provenance["calendar"]["timezone"])
+                session_dates = validate_market_calendar(bars, sessions, symbol=args.symbol)
+            signals = build_spike_signals(
+                bars, observations, symbol=args.symbol, source=args.source,
+                metric=args.metric, history=args.history, max_age_days=args.max_age_days,
+            )
+            start = args.test_start or date(2024, 7, 1)
+            result = analyze_coverage(
+                bars, observations, signals, symbol=args.symbol, source=args.source,
+                metric=args.metric, history=args.history, max_age_days=args.max_age_days,
+                test_start=start, session_dates=session_dates,
+            )
+            for output in write_coverage_diagnostic(
+                result, args.out, symbol=args.symbol, source=args.source,
+                metric=args.metric, history=args.history,
+                max_age_days=args.max_age_days, test_start=start,
+                provenance=provenance, synthetic=synthetic,
+            ):
                 print(output.resolve())
             return 0
         if args.command in {"sensitivity", "sensitivity-demo"}:

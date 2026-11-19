@@ -1,8 +1,13 @@
 """Point-in-time source coverage across every executable decision session."""
 
+import csv
+import json
 from datetime import date, datetime, timedelta
+from html import escape
+from pathlib import Path
 
 from .models import MarketBar, Observation, Signal
+from .provenance import sha256_file
 
 
 STATUSES = ("usable", "insufficient_history", "stale", "no_observation")
@@ -87,3 +92,101 @@ def analyze_coverage(
         "summary": summary,
         "rows": rows,
     }
+
+
+def write_coverage_csv(result: dict, path: str | Path) -> str:
+    """Write the auditable decision ledger and return its SHA-256 digest."""
+    if not result["rows"]:
+        raise ValueError("coverage contains no executable decisions")
+    path = Path(path)
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(result["rows"][0]))
+        writer.writeheader()
+        writer.writerows(result["rows"])
+    return sha256_file(path)
+
+
+def write_coverage_diagnostic(
+    result: dict,
+    directory: str | Path,
+    *,
+    symbol: str,
+    source: str,
+    metric: str,
+    history: int,
+    max_age_days: int,
+    test_start: date,
+    provenance: dict | None = None,
+    synthetic: bool = False,
+) -> tuple[Path, Path, Path]:
+    """Produce a coverage-only report even when no signal can be backtested."""
+    if not synthetic and provenance is None:
+        raise ValueError("imported-data coverage requires provenance")
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    json_path = directory / "coverage.json"
+    csv_path = directory / "coverage.csv"
+    html_path = directory / "index.html"
+    digest = write_coverage_csv(result, csv_path)
+    payload = {
+        "config": {"symbol": symbol.upper(), "source": source.lower(),
+                   "metric": metric.lower(), "history": history,
+                   "max_age_days": max_age_days, "test_start": test_start.isoformat()},
+        "definition": result["definition"],
+        "summary": result["summary"],
+        "ledger_sha256": digest,
+        "provenance": provenance,
+        "synthetic": synthetic,
+        "backtest_performed": False,
+    }
+    json_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+
+    tables = []
+    for split in ("train", "test"):
+        item = result["summary"][split]
+        statuses = item["statuses"]
+        share = f"{item['usable_share']:.1%}" if item["usable_share"] is not None else "—"
+        tables.append(
+            f"<tr><td>{split.title()}</td><td>{item['decisions']}</td>"
+            f"<td>{statuses['usable']}</td><td>{share}</td>"
+            f"<td>{statuses['insufficient_history']}</td><td>{statuses['stale']}</td>"
+            f"<td>{statuses['no_observation']}</td></tr>"
+        )
+    recent = "".join(
+        f"<tr><td>{row['session_date']}</td><td>{row['split'].title()}</td>"
+        f"<td>{row['status'].replace('_', ' ')}</td><td>{row['available_observations']}</td>"
+        f"<td>{row['latest_available_at'] or '—'}</td></tr>"
+        for row in result["rows"][-16:]
+    )
+    all_counts = result["summary"]["all"]["statuses"]
+    headline = ("No usable signal decisions" if all_counts["usable"] == 0
+                else "Source availability by session")
+    label = ("SYNTHETIC DIAGNOSTIC · NOT MARKET EVIDENCE" if synthetic
+             else "IMPORTED DATA · VERIFY SOURCE CLAIMS")
+    provider = ("Deterministic synthetic inputs" if synthetic else
+                escape(provenance["observations"]["provider"]))
+    html_path.write_text(f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Indicator Lab · Source coverage</title>
+<style>
+:root {{ --paper:#f6f3ea;--ink:#172624;--muted:#68756d;--line:#c8d0c7;--accent:#d44b32 }}
+* {{ box-sizing:border-box }} body {{ margin:0;background:var(--paper);color:var(--ink);font-family:Georgia,'Times New Roman',serif }}
+main {{ max-width:1120px;margin:auto;padding:32px 42px 80px }} header {{ display:flex;justify-content:space-between;gap:20px;border-bottom:2px solid var(--ink);padding-bottom:16px }}
+.brand,.stamp,.eyebrow,th,td,footer {{ font-family:ui-monospace,SFMono-Regular,monospace }}
+.brand {{ font-size:18px;font-weight:700;letter-spacing:-.07em }} .brand em {{ color:var(--accent);font-style:normal }}
+.stamp,.eyebrow {{ color:var(--muted);font-size:11px;letter-spacing:.08em;text-transform:uppercase }} .stamp {{ text-align:right }}
+.hero {{ padding:65px 0 48px;display:grid;grid-template-columns:1.4fr .6fr;gap:50px;align-items:end }}
+h1 {{ font-size:clamp(48px,7vw,88px);font-weight:500;line-height:.92;letter-spacing:-.07em;margin:18px 0 0 }}
+.hero p,.note {{ font-size:16px;line-height:1.5;color:#40504b }} .hero p {{ border-left:2px solid var(--accent);padding-left:20px;margin:0 }}
+h2 {{ font-size:28px;font-weight:500;letter-spacing:-.04em;margin:0 0 18px }} section.rule {{ border-top:1px solid var(--ink);padding-top:24px;margin-top:30px }}
+table {{ width:100%;border-collapse:collapse }} th,td {{ text-align:left;padding:13px 12px;border-bottom:1px solid var(--line);font-size:12px;white-space:nowrap }}
+th {{ color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.06em }} th:first-child,td:first-child {{ padding-left:0 }}
+.scroll {{ overflow:auto }} .note {{ max-width:800px;margin:18px 0 0 }} footer {{ border-top:2px solid var(--ink);margin-top:55px;padding-top:18px;color:var(--muted);font-size:11px }}
+@media(max-width:760px) {{ main {{ padding:22px }} .hero {{ grid-template-columns:1fr;gap:25px;padding:50px 0 30px }} header {{ flex-direction:column }} .stamp {{ text-align:left }} }}
+</style></head><body><main><header><div class="brand">INDICATOR<em> / </em>LAB</div><div class="stamp">SOURCE DIAGNOSTIC<br>{label}</div></header>
+<div class="hero"><div><div class="eyebrow">{escape(symbol.upper())} / {escape(source.lower())} / {escape(metric.lower())}</div><h1>{headline}.</h1></div>
+<p>Every executable decision is classified using only source values available by that close. No strategy or return was backtested in this report.</p></div>
+<section class="rule"><h2>Signal coverage</h2><div class="scroll"><table><thead><tr><th>Split</th><th>Decisions</th><th>Usable</th><th>Usable share</th><th>Warm-up</th><th>Stale</th><th>No observation</th></tr></thead><tbody>{''.join(tables)}</tbody></table></div>
+<p class="note">Source: {provider}. History: {history} prior observations; freshness limit: {max_age_days} days. The split begins with the execution session on {test_start.isoformat()}. An absent row in the supplied capture does not establish zero platform activity.</p></section>
+<section class="rule"><h2>Recent decisions</h2><div class="scroll"><table><thead><tr><th>Execution session</th><th>Split</th><th>Status</th><th>Available rows</th><th>Latest available at</th></tr></thead><tbody>{recent}</tbody></table></div></section>
+<footer>Indicator Lab · full decision ledger and source hashes accompany this page.</footer></main></body></html>""", encoding="utf-8")
+    return json_path, csv_path, html_path

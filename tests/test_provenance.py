@@ -141,6 +141,32 @@ class ProvenanceTests(unittest.TestCase):
         self.assertEqual(payload["provenance"], self.manifest)
         self.assertEqual(payload["grid_count"], 8)
 
+    def test_coverage_imported_path_reports_empty_source_without_backtest(self):
+        self.observations.write_text(
+            "source,symbol,metric,observed_at,available_at,value\n", encoding="utf-8")
+        self.manifest["observations"]["sha256"] = sha256_file(self.observations)
+        self.save_manifest()
+        arguments = [
+            "coverage", "--market", str(self.market),
+            "--observations", str(self.observations),
+            "--calendar", str(self.calendar), "--manifest", str(self.manifest_path),
+            "--symbol", "ABC", "--source", "trends", "--metric", "interest",
+            "--history", "2", "--out", str(self.output),
+        ]
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                main(arguments)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(arguments + ["--test-start", "2026-01-10"]), 0)
+        payload = json.loads((self.output / "coverage.json").read_text())
+        self.assertFalse(payload["synthetic"])
+        self.assertFalse(payload["backtest_performed"])
+        self.assertEqual(payload["provenance"], self.manifest)
+        self.assertEqual(payload["summary"]["all"]["statuses"]["no_observation"], 7)
+        self.assertEqual(payload["summary"]["all"]["statuses"]["usable"], 0)
+        self.assertEqual(payload["ledger_sha256"], sha256_file(self.output / "coverage.csv"))
+        self.assertIn("No usable signal decisions", (self.output / "index.html").read_text())
+
 
 if __name__ == "__main__":
     unittest.main()
