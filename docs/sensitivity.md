@@ -37,7 +37,8 @@ PYTHONPATH=src python3 -m indicator_lab.cli sensitivity \
   --costs-bps 0,10,25 --test-start 2025-01-01
 ```
 
-The output is `sensitivity-grid.csv` and `sensitivity.json`. Each grid row
+The output is `sensitivity-grid.csv`, `sensitivity.json`, and an offline
+`index.html` dashboard. Each grid row
 records train and test period counts, compounded returns, test drawdown,
 buy-and-hold return, return gap, exposure, turnover, and charged cost. Every
 row uses the same market return windows and benchmark. Costs are charged for
@@ -49,6 +50,15 @@ SHA-256 digest binding it to the grid CSV.
 When an imported spec is provided, the JSON also records the exact spec file
 digest and contents. A missing spec is represented as null; the local spec
 timestamp by itself cannot prove advance registration.
+
+The dashboard displays every history–threshold combination in a separate
+panel for each cost assumption. Color encodes the compounded test-return gap
+versus the common market benchmark in percentage points, using one symmetric
+scale across all panels. Each cell also prints its numeric gap. The full table
+below includes training and test returns, exposure, turnover, drawdown, and
+cost. It preserves candidate order and highlights no test winner. Its audit
+panel shows provider retrieval times, the optional experiment-spec digest, and
+the exact grid CSV digest.
 
 Synthetic output demonstrates the mechanics only. A real-data interpretation
 also needs representative source coverage, source licensing, timestamp

@@ -26,6 +26,8 @@
   the same execution lag and position-change costs.
 - Prespecified history, threshold, and cost sensitivity grid with common
   executable periods, train/test metrics, and hash-bound CSV/JSON outputs.
+- Offline sensitivity dashboard with every candidate shown in a matched-window
+  matrix and full ledger, without selecting or emphasizing a test winner.
 - Point-in-time source coverage by executable session, including warm-up,
   stale, and absent observations, with a hash-bound ledger and dashboard view.
 - Cross-market coverage comparison on each market's complete return intervals
@@ -45,8 +47,8 @@
 
 ## Next valuable work
 
-1. Add an offline sensitivity dashboard that displays the full prespecified
-   grid without highlighting a test winner.
+1. Add a research report diagnostic for multiple tested rules and avoid
+   presenting a favorable sensitivity cell as confirmatory evidence.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are
