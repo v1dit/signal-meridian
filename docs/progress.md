@@ -30,11 +30,13 @@
   inside the shared test window, with ledger verification and UTC alignment.
 - Standalone imported and synthetic coverage diagnostics that work even with
   zero source observations, without presenting a nonexistent backtest.
+- Write-once experiment specification for ordinary imported runs, binding
+  exact source and manifest bytes to rule settings before backtesting.
 
 ## Next valuable work
 
-1. Add an experiment-spec freeze for dataset hashes, signal settings, and test
-   split before outcomes are evaluated.
+1. Extend experiment specifications to sensitivity and walk-forward candidate
+   grids and fold settings.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are

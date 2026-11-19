@@ -83,5 +83,9 @@ every executable decision, including signal warm-up and stale-data periods.
 Use `coverage` when an imported source has no usable signal and a backtest
 cannot run.
 
+For an imported single-rule analysis, create an
+[experiment specification](docs/experiment-spec.md) before reviewing test
+outcomes and pass it to `run --spec` to check source hashes and settings.
+
 See [the research plan](docs/research-plan.md) for methodology and upcoming work.
 

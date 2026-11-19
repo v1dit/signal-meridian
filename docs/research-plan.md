@@ -10,6 +10,8 @@ Do Google Trends or Reddit attention signals predict stock returns on genuinely 
 - A signal may use only observations whose `available_at` is no later than the decision time.
 - A daily decision executes at a later market close. This deliberately conservative lag avoids assuming access to a same-close fill.
 - The test period is selected before inspecting its performance.
+- Record the planned rule, split, and input hashes before inspecting test
+  outcomes; a local file timestamp alone is not evidence of prior commitment.
 - Compare a signal strategy with a buy-and-hold benchmark over the same executable return periods.
 - Keep raw provider exports outside Git. Record provenance and licensing in a manifest when importing real data.
 
