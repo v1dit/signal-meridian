@@ -9,7 +9,7 @@ from math import isclose, isfinite
 from pathlib import Path
 
 from .baselines import MOMENTUM_FIELDS, MOMENTUM_POLICY
-from .coverage import write_coverage_csv
+from .coverage import STATUSES, write_coverage_csv
 from .io import parse_timestamp
 from .metrics import equity_curve, position_activity, series_metrics, summarize
 from .models import BacktestRow
@@ -129,6 +129,17 @@ def write_report(
                or item["executed_at"] != row.executed_at.isoformat()
                or item["split"] != row.split for row in rows):
             raise ValueError("coverage does not align with report periods")
+        for row in rows:
+            item = decisions[row.decision_at.isoformat()]
+            if item["status"] not in STATUSES:
+                raise ValueError("coverage has an invalid status")
+            if (item["status"] == "usable") != (row.signal_available_at is not None):
+                raise ValueError("coverage status disagrees with strategy signal")
+            if item["status"] == "usable" and (
+                parse_timestamp(item["latest_observed_at"]) != row.signal_observed_at
+                or parse_timestamp(item["latest_available_at"]) != row.signal_available_at
+            ):
+                raise ValueError("coverage source times disagree with strategy signal")
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     summary = summarize(rows)

@@ -60,6 +60,7 @@ def _load_coverage(directory: Path, metadata: object, periods: list[dict]) -> tu
                 available_count = int(row["available_observations"])
                 if available_count < 0 or (available_count == 0) != (row["status"] == "no_observation"):
                     raise ValueError("coverage count does not match status")
+                observed = available = None
                 if available_count:
                     if not row["latest_observed_at"] or not row["latest_available_at"]:
                         raise ValueError("coverage value is missing source timestamps")
@@ -74,13 +75,21 @@ def _load_coverage(directory: Path, metadata: object, periods: list[dict]) -> tu
             except (TypeError, ValueError) as exc:
                 raise ValueError(f"{path}:{line}: {exc}") from exc
             rows[execution] = {"session": session, "split": row["split"],
-                               "status": row["status"], "decision": decision}
+                               "status": row["status"], "decision": decision,
+                               "observed": observed, "available": available}
     for period in periods:
         item = rows.get(period["execution"])
         if (item is None or item["session"] != period["start"]
                 or item["split"] != period["split"]
                 or item["decision"] != period["decision"]):
             raise ValueError(f"{directory}: coverage does not align with period ledger")
+        if (item["status"] == "usable") != (period["signal_available"] is not None):
+            raise ValueError(f"{directory}: coverage status disagrees with strategy signal")
+        if item["status"] == "usable" and (
+            item["observed"] != period["signal_observed"]
+            or item["available"] != period["signal_available"]
+        ):
+            raise ValueError(f"{directory}: coverage source times disagree with strategy signal")
     return rows, expected_hash
 
 
@@ -182,6 +191,7 @@ def _load_report(directory: str | Path) -> dict:
                 observed_at, available_at = row["signal_observed_at"], row["signal_available_at"]
                 if bool(observed_at) != bool(available_at):
                     raise ValueError("strategy source timestamps are incomplete")
+                observed = available = None
                 if observed_at:
                     observed = parse_timestamp(observed_at)
                     available = parse_timestamp(available_at)
@@ -288,6 +298,7 @@ def _load_report(directory: str | Path) -> dict:
                 raise ValueError(f"{periods_path}:{line}: {exc}") from exc
             rows.append({"start": start, "end": end, "decision": decision,
                          "execution": execution, "net": net,
+                         "signal_observed": observed, "signal_available": available,
                          "position": position, "cost": trading_cost,
                          "benchmark": benchmark, "control_net": control_net,
                          "control_position": control_position, "control_cost": control_cost,

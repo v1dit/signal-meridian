@@ -84,6 +84,10 @@ and excludes decisions before a source report's first usable signal. Coverage
 status is tied to the UTC execution timestamp while the shared window uses
 each exchange's local session dates. A future `available_at` in a coverage
 row is rejected. The comparison records each source coverage digest.
+It also reconciles every return row's signal presence and source timestamps
+with the coverage status and latest available observation, including periods
+that become stale after a usable signal. A rehashed ledger with a conflicting
+status or source time is rejected before shared-window metrics are computed.
 
 Two reports using the current signal policy can compare without coverage, but
 the dashboard marks coverage as not recorded. Reports from an older signal

@@ -59,7 +59,12 @@ timestamps of the signal actually used on each return period. Empty signal
 timestamps distinguish a missing signal from a real score of zero; both have
 `score=0` in the numeric column, but only the real zero can pass a zero
 threshold. The report writer checks that the used source was available by the
-decision close and that a missing signal holds cash.
+decision close and that a missing signal holds cash. For every return row, it
+also requires a `usable` coverage status exactly when a signal exists, with
+matching observed and available timestamps. A later stale period therefore
+has no strategy signal and exits an open position under the recorded cost
+rule. These checks do not independently verify the provider's original
+availability claim.
 
 Coverage is a diagnostic, not a pass/fail threshold. A test result with sparse
 or uneven coverage can be misleading even when the timing and arithmetic are

@@ -67,12 +67,14 @@
   times, distinguishing a missing signal from a real zero. Ordinary reports
   and cross-market comparison verify position, cost, and return arithmetic
   against the recorded rule and benchmark before showing results.
+- Ordinary reports and cross-market comparison reconcile each return row's
+  signal presence and source timestamps with its hash-bound coverage status,
+  including stale periods after a usable signal.
 
 ## Next valuable work
 
-1. Reconcile each strategy row's signal presence with its source-coverage
-   status when a coverage ledger is attached, including stale and missing
-   periods after the first signal.
+1. Verify coverage summary counts and usable shares against the hash-bound
+   coverage ledger when loading source reports for comparison.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are

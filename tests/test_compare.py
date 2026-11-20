@@ -16,24 +16,36 @@ from indicator_lab.provenance import sha256_file
 from indicator_lab.report import write_report
 
 
-def make_rows(symbol: str, start_day: int, returns: list[float]) -> list[BacktestRow]:
+def make_rows(symbol: str, start_day: int, returns: list[float],
+              statuses: list[str] | None = None) -> list[BacktestRow]:
     rows = []
+    with_coverage = statuses is not None
+    statuses = statuses if statuses is not None else ["usable"] * len(returns)
+    previous_position = 0
+    first_decision = datetime(2026, 1, start_day - 1, 21, tzinfo=timezone.utc)
     for offset, value in enumerate(returns):
         session = date(2026, 1, start_day + offset)
         execution = datetime.combine(session, time(21), tzinfo=timezone.utc)
         decision = execution - timedelta(days=1)
-        cost = 0.001 if offset == 0 else 0.0
-        benchmark = value + cost
+        benchmark = value + (0.001 if offset == 0 else 0.0)
+        present = statuses[offset] == "usable"
+        observed = first_decision - timedelta(days=6) if with_coverage else decision
+        available = first_decision if with_coverage else decision
+        position = int(present)
+        cost = abs(position - previous_position) * 0.001
         rows.append(BacktestRow(
             symbol=symbol, decision_at=decision,
             executed_at=execution, session_date=session,
             period_end=execution + timedelta(days=1),
             period_end_session_date=session + timedelta(days=1),
-            score=2.0, signal_observed_at=decision, signal_available_at=decision,
-            position=1, gross_return=benchmark,
-            trading_cost=cost, net_return=value,
+            score=2.0 if present else 0.0,
+            signal_observed_at=observed if present else None,
+            signal_available_at=available if present else None,
+            position=position, gross_return=position * benchmark,
+            trading_cost=cost, net_return=position * benchmark - cost,
             benchmark_return=benchmark, split="test",
         ))
+        previous_position = position
     return rows
 
 
@@ -48,18 +60,22 @@ def provenance(currency: str, exchange: str) -> dict:
 
 def coverage_for(rows: list[BacktestRow], statuses: list[str]) -> dict:
     ledger = []
+    latest_observed = latest_available = None
     for row, status in zip(rows, statuses, strict=True):
-        available = row.decision_at - timedelta(days=10 if status == "stale" else 1)
+        if status == "usable":
+            latest_observed = row.signal_observed_at
+            latest_available = row.signal_available_at
         ledger.append({
             "decision_at": row.decision_at.isoformat(),
             "executed_at": row.executed_at.isoformat(),
             "session_date": row.session_date.isoformat(),
             "split": row.split,
             "status": status,
-            "available_observations": 3,
-            "latest_observed_at": available.isoformat(),
-            "latest_available_at": available.isoformat(),
-            "age_days": 10 if status == "stale" else 1,
+            "available_observations": 0 if latest_observed is None else 3,
+            "latest_observed_at": latest_observed.isoformat() if latest_observed else "",
+            "latest_available_at": latest_available.isoformat() if latest_available else "",
+            "age_days": ((row.decision_at - latest_observed).total_seconds() / 86_400
+                         if latest_observed else ""),
         })
     counts = {status: statuses.count(status) for status in
               ("usable", "insufficient_history", "stale", "no_observation")}
@@ -73,7 +89,8 @@ def coverage_for(rows: list[BacktestRow], statuses: list[str]) -> dict:
 
 def control_for(rows: list[BacktestRow]) -> list[dict]:
     signals = [Signal(row.symbol, row.decision_at, "trends", "search_interest",
-                      row.decision_at, row.decision_at, 50.0, 2.0) for row in rows]
+                      row.signal_observed_at, row.signal_available_at, 50.0, row.score)
+               for row in rows if row.signal_available_at is not None]
     return delayed_attention_control(rows, signals, lag_sessions=1,
                                      threshold=1.0, cost_bps=10)
 
@@ -115,8 +132,12 @@ class CompareTests(unittest.TestCase):
     def write_sources(self, *, india_history=2, india_currency="INR", include_coverage=False,
                       include_control=False, india_control=True,
                       include_momentum=False, india_momentum=True):
-        us_rows = make_rows("ABC", 5, [0.1, -0.02, 0.03])
-        india_rows = make_rows("XYZ", 6, [0.02, 0.04, -0.01])
+        us_statuses = ["usable", "usable", "stale"]
+        india_statuses = ["usable", "usable", "stale"]
+        us_rows = make_rows("ABC", 5, [0.1, -0.02, 0.03],
+                            us_statuses if include_coverage else None)
+        india_rows = make_rows("XYZ", 6, [0.02, 0.04, -0.01],
+                               india_statuses if include_coverage else None)
         write_report(us_rows, self.us,
                      source="trends", metric="search_interest", test_start=date(2026, 1, 5),
                      threshold=1.0, history=2, max_age_days=7, cost_bps=10,
@@ -125,7 +146,7 @@ class CompareTests(unittest.TestCase):
                      momentum_lookback=1 if include_momentum else None,
                      control_rows=control_for(us_rows) if include_control else None,
                      control_lag_sessions=1 if include_control else None,
-                     coverage=coverage_for(us_rows, ["stale", "usable", "stale"])
+                     coverage=coverage_for(us_rows, us_statuses)
                      if include_coverage else None)
         write_report(india_rows, self.india,
                      source="trends", metric="search_interest", test_start=date(2026, 1, 5),
@@ -135,7 +156,7 @@ class CompareTests(unittest.TestCase):
                      momentum_lookback=1 if include_momentum and india_momentum else None,
                      control_rows=control_for(india_rows) if include_control and india_control else None,
                      control_lag_sessions=1 if include_control and india_control else None,
-                     coverage=coverage_for(india_rows, ["usable", "usable", "stale"])
+                     coverage=coverage_for(india_rows, india_statuses)
                      if include_coverage else None)
 
     def test_common_window_recomputes_local_market_returns(self):
@@ -186,6 +207,35 @@ class CompareTests(unittest.TestCase):
                          sha256_file(self.us / "coverage.csv"))
         self.assertIn("Usable source periods", html_path.read_text())
 
+    def test_report_writer_reconciles_later_stale_signal_and_source_times(self):
+        rows = make_rows("ABC", 5, [0.1, -0.02, 0.03],
+                         ["usable", "usable", "stale"])
+        statuses = ["usable", "usable", "stale"]
+        output = self.output / "consistent"
+        write_report(rows, output, source="trends", metric="search_interest",
+                     test_start=date(2026, 1, 5), threshold=1.0, history=2,
+                     max_age_days=7, cost_bps=10, synthetic=True,
+                     coverage=coverage_for(rows, statuses))
+        with (output / "periods.csv").open(newline="", encoding="utf-8") as handle:
+            ledger = list(csv.DictReader(handle))
+        self.assertEqual(ledger[2]["signal_available_at"], "")
+        for index, field, value, error in (
+            (0, "status", "stale", "status disagrees"),
+            (2, "status", "usable", "status disagrees"),
+            (1, "latest_observed_at", rows[1].decision_at.isoformat(), "source times disagree"),
+            (1, "latest_available_at", rows[1].decision_at.isoformat(), "source times disagree"),
+        ):
+            with self.subTest(index=index, field=field):
+                coverage = coverage_for(rows, statuses)
+                coverage["rows"][index][field] = value
+                invalid = self.output / f"invalid-{index}-{field}"
+                with self.assertRaisesRegex(ValueError, error):
+                    write_report(rows, invalid, source="trends", metric="search_interest",
+                                 test_start=date(2026, 1, 5), threshold=1.0,
+                                 history=2, max_age_days=7, cost_bps=10,
+                                 synthetic=True, coverage=coverage)
+                self.assertFalse(invalid.exists())
+
     def test_compares_delayed_control_on_complete_shared_test_periods(self):
         self.write_sources(include_control=True)
         json_path, html_path = compare_reports(self.us, self.india, self.output)
@@ -231,7 +281,7 @@ class CompareTests(unittest.TestCase):
                              market["strategy"]["periods"])
         us = result["markets"]["us"]["activity"]
         india = result["markets"]["india"]["activity"]
-        self.assertEqual(us["strategy"]["position_changes"], 0)
+        self.assertEqual(us["strategy"]["exits"], 1)
         self.assertEqual(india["strategy"]["entries"], 1)
         self.assertEqual(us["momentum"]["entries"], 1)
         self.assertEqual(us["momentum"]["exits"], 1)
@@ -369,6 +419,31 @@ class CompareTests(unittest.TestCase):
         summary_path.write_text(json.dumps(summary))
         with self.assertRaisesRegex(ValueError, "future source value"):
             compare_reports(self.us, self.india, self.output)
+
+    def test_rejects_rehashed_coverage_that_disagrees_with_strategy_source(self):
+        for index, field, value, error in (
+            (1, "status", "stale", "status disagrees"),
+            (2, "status", "usable", "status disagrees"),
+            (1, "latest_observed_at", "2025-12-30T21:00:00+00:00", "source times disagree"),
+            (1, "latest_available_at", "2026-01-03T21:00:00+00:00", "source times disagree"),
+        ):
+            with self.subTest(index=index, field=field):
+                self.write_sources(include_coverage=True)
+                path = self.us / "coverage.csv"
+                with path.open(newline="", encoding="utf-8") as handle:
+                    reader = csv.DictReader(handle)
+                    fields, ledger = reader.fieldnames, list(reader)
+                ledger[index][field] = value
+                with path.open("w", newline="", encoding="utf-8") as handle:
+                    writer = csv.DictWriter(handle, fieldnames=fields)
+                    writer.writeheader()
+                    writer.writerows(ledger)
+                summary_path = self.us / "summary.json"
+                summary = json.loads(summary_path.read_text())
+                summary["coverage"]["ledger_sha256"] = sha256_file(path)
+                summary_path.write_text(json.dumps(summary))
+                with self.assertRaisesRegex(ValueError, error):
+                    compare_reports(self.us, self.india, self.output)
 
 
 if __name__ == "__main__":
