@@ -32,6 +32,21 @@ REQUIRED_COVERAGE_COLUMNS = {"decision_at", "executed_at", "session_date",
                              "latest_observed_at", "latest_available_at", "age_days"}
 
 
+def _matches_numeric_tree(actual: object, expected: object) -> bool:
+    if isinstance(expected, dict):
+        return (isinstance(actual, dict) and actual.keys() == expected.keys()
+                and all(_matches_numeric_tree(actual[key], value)
+                        for key, value in expected.items()))
+    if expected is None:
+        return actual is None
+    if type(expected) is int:
+        return type(actual) is int and actual == expected
+    if type(expected) is float:
+        return (type(actual) in (int, float) and isfinite(actual) and isfinite(expected)
+                and isclose(actual, expected, rel_tol=1e-10, abs_tol=1e-12))
+    return False
+
+
 def _load_coverage(directory: Path, metadata: object, periods: list[dict], *,
                    history: object, max_age_days: object) -> tuple[dict, str] | tuple[None, None]:
     if metadata is None:
@@ -400,6 +415,34 @@ def _load_report(directory: str | Path) -> dict:
         history=summary["config"]["history"],
         max_age_days=summary["config"]["max_age_days"],
     )
+    expected_metrics = {}
+    for split in ("all", "train", "test"):
+        selected = [row for row in rows if split == "all" or row["split"] == split]
+        series = {"strategy": [row["net"] for row in selected],
+                  "benchmark": [row["benchmark"] for row in selected]}
+        if momentum_metadata is not None:
+            series["momentum"] = [row["momentum_net"] for row in selected]
+        if control_metadata is not None:
+            series["delayed_attention"] = [row["control_net"] for row in selected]
+        expected_metrics[split] = {name: series_metrics(values)
+                                   for name, values in series.items()}
+    if not _matches_numeric_tree(summary.get("metrics"), expected_metrics):
+        raise ValueError(f"{directory}: source report metrics disagree with period ledger")
+    activity_series = {"strategy": ("position", "cost")}
+    if momentum_metadata is not None:
+        activity_series["momentum"] = ("momentum_position", "momentum_cost")
+    if control_metadata is not None:
+        activity_series["delayed_attention"] = ("control_position", "control_cost")
+    activity_by_series = {
+        name: position_activity([(row["split"], row[position], row[cost]) for row in rows])
+        for name, (position, cost) in activity_series.items()
+    }
+    expected_activity = {
+        split: {name: values[split] for name, values in activity_by_series.items()}
+        for split in ("all", "train", "test")
+    }
+    if not _matches_numeric_tree(summary.get("activity"), expected_activity):
+        raise ValueError(f"{directory}: source report activity disagrees with period ledger")
     return {"config": summary["config"], "provenance": summary.get("provenance"),
             "rows": rows, "test_rows": test_rows, "summary_sha256": sha256_file(summary_path),
             "periods_sha256": expected_hash, "coverage": coverage,

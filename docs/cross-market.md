@@ -44,6 +44,10 @@ threshold, then recomputes transition cost, gross return, and net return from
 the benchmark interval. This audits the reported rule arithmetic and timing;
 it does not independently rebuild each attention score from the original
 provider observations or prove the provider's historical availability claim.
+It also recomputes all/train/test performance metrics and position activity
+for the strategy, benchmark, and included baselines from the complete source
+period ledger. Edited or stale `summary.json` figures are rejected before
+the shared-window comparison.
 
 The comparison also recomputes position activity for the signal strategy and
 both baselines on those selected intervals. `comparison.json` and the dashboard

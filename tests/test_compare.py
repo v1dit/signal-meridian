@@ -326,6 +326,30 @@ class CompareTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, error):
                     compare_reports(self.us, self.india, self.output)
 
+    def test_rejects_summary_metrics_or_activity_not_in_period_ledger(self):
+        for path, value, error in (
+            (("metrics", "train", "benchmark", "periods"), 1, "metrics disagree"),
+            (("metrics", "test", "strategy", "total_return"), 0.8, "metrics disagree"),
+            (("metrics", "test", "momentum", "total_return"), 0.8, "metrics disagree"),
+            (("metrics", "test", "delayed_attention", "total_return"), 0.8,
+             "metrics disagree"),
+            (("activity", "test", "strategy", "entries"), 99, "activity disagree"),
+            (("activity", "all", "momentum", "charged_cost_bps"), 0.0,
+             "activity disagree"),
+        ):
+            with self.subTest(path=path):
+                self.write_sources(include_coverage=True, include_control=True,
+                                   include_momentum=True)
+                summary_path = self.us / "summary.json"
+                summary = json.loads(summary_path.read_text())
+                item = summary
+                for key in path[:-1]:
+                    item = item[key]
+                item[path[-1]] = value
+                summary_path.write_text(json.dumps(summary))
+                with self.assertRaisesRegex(ValueError, error):
+                    compare_reports(self.us, self.india, self.output)
+
     def test_compares_real_zero_score_and_later_missing_signal(self):
         for symbol, directory in (("ABC", self.us), ("XYZ", self.india)):
             bars = [MarketBar(symbol, datetime(2026, 1, 5 + offset, 21,

@@ -82,11 +82,14 @@
 - Ordinary report creation and cross-market comparison require the return
   ledger to start at the first usable coverage decision and include every
   later executable decision, including stale cash periods.
+- Cross-market comparison recomputes all/train/test performance metrics and
+  position activity for the strategy, benchmark, and available baselines from
+  each source report's hash-bound return ledger.
 
 ## Next valuable work
 
-1. Recompute source-report summary metrics and position activity from the
-   hash-bound return ledger before using reports in cross-market comparison.
+1. Verify each return interval's recorded end and train/test split against
+   its execution session and the configured test boundary before comparison.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are
