@@ -102,4 +102,10 @@ A real zero score has populated source timestamps and can open a position at
 a zero threshold. The writer checks the source times, threshold decision,
 position-change cost, and gross and net return against the same executable
 benchmark interval before saving a report.
+The writer also requires each recorded period end to follow execution and to
+be the next row's execution close. Its local period-end session date must be
+the next row's execution session date, and the train/test label must follow
+the execution session relative to the configured test start. The final
+period end has no later return row; its timestamp and local session date must
+still follow the execution close and session.
 

@@ -16,7 +16,7 @@ from .provenance import sha256_file
 MATCHED_SETTINGS = ("source", "metric", "signal_policy", "momentum_policy", "history", "max_age_days", "momentum_lookback", "control_lag_sessions", "threshold",
                     "cost_bps", "test_start", "execution")
 REQUIRED_PERIOD_COLUMNS = {"symbol", "split", "decision_at", "executed_at",
-                           "session_date", "period_end_session_date",
+                           "session_date", "period_end", "period_end_session_date",
                            "score", "signal_observed_at", "signal_available_at",
                            "position", "gross_return", "trading_cost",
                            "net_return", "benchmark_return"}
@@ -208,6 +208,10 @@ def _load_report(directory: str | Path) -> dict:
             or not isfinite(summary["config"]["cost_bps"])
             or summary["config"]["cost_bps"] < 0):
         raise ValueError(f"{summary_path}: invalid strategy threshold or cost")
+    try:
+        test_start = date.fromisoformat(summary["config"]["test_start"])
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{summary_path}: invalid test-start date") from exc
     control_metadata = summary.get("control")
     control_lag = summary["config"]["control_lag_sessions"]
     if (control_metadata is None) != (control_lag is None):
@@ -271,10 +275,16 @@ def _load_report(directory: str | Path) -> dict:
                 end = date.fromisoformat(row["period_end_session_date"])
                 decision = parse_timestamp(row["decision_at"])
                 execution = parse_timestamp(row["executed_at"])
+                period_end = parse_timestamp(row["period_end"])
                 if end <= start:
                     raise ValueError("period end must follow execution session")
-                if execution <= decision:
-                    raise ValueError("execution must follow decision")
+                if execution <= decision or period_end <= execution:
+                    raise ValueError("return interval must follow decision and execution")
+                if row["split"] != ("test" if start >= test_start else "train"):
+                    raise ValueError("period split disagrees with execution session and test start")
+                if rows and (rows[-1]["period_end"] != execution
+                             or rows[-1]["end"] != start):
+                    raise ValueError("return period end does not match next execution session")
                 net, benchmark = float(row["net_return"]), float(row["benchmark_return"])
                 gross, score = float(row["gross_return"]), float(row["score"])
                 position, trading_cost = int(row["position"]), float(row["trading_cost"])
@@ -391,7 +401,7 @@ def _load_report(directory: str | Path) -> dict:
             except (TypeError, ValueError) as exc:
                 raise ValueError(f"{periods_path}:{line}: {exc}") from exc
             rows.append({"start": start, "end": end, "decision": decision,
-                         "execution": execution, "net": net,
+                         "execution": execution, "period_end": period_end, "net": net,
                          "signal_observed": observed, "signal_available": available,
                          "position": position, "cost": trading_cost,
                          "benchmark": benchmark, "control_net": control_net,

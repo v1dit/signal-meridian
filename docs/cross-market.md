@@ -48,6 +48,13 @@ It also recomputes all/train/test performance metrics and position activity
 for the strategy, benchmark, and included baselines from the complete source
 period ledger. Edited or stale `summary.json` figures are rejected before
 the shared-window comparison.
+Every return period must end after its execution close. Except for the final
+row, its end timestamp must equal the next row's execution close, and its end
+session date must equal that row's execution session date. The train/test
+label must agree with the execution session and the
+report's fixed test start. These checks protect the shared-window selection
+from edited interval dates, but cannot independently verify the final close
+without the original market data.
 
 The comparison also recomputes position activity for the signal strategy and
 both baselines on those selected intervals. `comparison.json` and the dashboard

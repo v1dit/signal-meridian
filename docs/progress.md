@@ -85,11 +85,14 @@
 - Cross-market comparison recomputes all/train/test performance metrics and
   position activity for the strategy, benchmark, and available baselines from
   each source report's hash-bound return ledger.
+- Report creation and cross-market comparison verify return-end chronology,
+  adjacent interval continuity, and train/test labels from execution session
+  dates before showing or comparing results.
 
 ## Next valuable work
 
-1. Verify each return interval's recorded end and train/test split against
-   its execution session and the configured test boundary before comparison.
+1. Record execution and period-end market closes in the return ledger so a
+   comparison can recompute benchmark returns, including its final interval.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are

@@ -326,6 +326,39 @@ class CompareTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, error):
                     compare_reports(self.us, self.india, self.output)
 
+    def test_rejects_rehashed_return_interval_or_split_edits(self):
+        for field, value, error in (
+            ("period_end", "2026-01-05T20:00:00+00:00", "must follow decision"),
+            ("period_end", "2026-01-06T20:00:00+00:00", "end does not match"),
+            ("period_end_session_date", "2026-01-07", "end does not match"),
+            ("split", "train", "split disagrees"),
+        ):
+            with self.subTest(field=field, value=value):
+                self.write_sources()
+                path = self.us / "periods.csv"
+                with path.open(newline="", encoding="utf-8") as handle:
+                    reader = csv.DictReader(handle)
+                    fields, ledger = reader.fieldnames, list(reader)
+                ledger[0][field] = value
+                with path.open("w", newline="", encoding="utf-8") as handle:
+                    writer = csv.DictWriter(handle, fieldnames=fields)
+                    writer.writeheader()
+                    writer.writerows(ledger)
+                summary_path = self.us / "summary.json"
+                summary = json.loads(summary_path.read_text())
+                summary["periods_sha256"] = sha256_file(path)
+                summary_path.write_text(json.dumps(summary))
+                with self.assertRaisesRegex(ValueError, error):
+                    compare_reports(self.us, self.india, self.output)
+
+    def test_rejects_changed_test_boundary_in_source_report(self):
+        summary_path = self.us / "summary.json"
+        summary = json.loads(summary_path.read_text())
+        summary["config"]["test_start"] = "2026-01-06"
+        summary_path.write_text(json.dumps(summary))
+        with self.assertRaisesRegex(ValueError, "split disagrees"):
+            compare_reports(self.us, self.india, self.output)
+
     def test_rejects_summary_metrics_or_activity_not_in_period_ledger(self):
         for path, value, error in (
             (("metrics", "train", "benchmark", "periods"), 1, "metrics disagree"),

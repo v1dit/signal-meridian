@@ -154,6 +154,28 @@ class BacktestTests(unittest.TestCase):
                              cost_bps=10, synthetic=True)
             self.assertFalse(output.exists())
 
+    def test_report_rejects_inconsistent_return_intervals_and_split(self):
+        bars = [bar(day, 100 + day) for day in range(4)]
+        signal = Signal("ABC", bars[0].close_at, "trends", "interest",
+                        bars[0].close_at, bars[0].close_at, 50, 2.0)
+        rows = run_backtest(bars, [signal], symbol="ABC", test_start=date(2026, 1, 6),
+                            threshold=1.0, cost_bps=10)
+        for changes, error in (
+            ({"period_end": rows[0].executed_at}, "must follow decision"),
+            ({"period_end": rows[0].period_end + timedelta(hours=1)},
+             "not consecutive"),
+            ({"period_end_session_date": rows[0].session_date}, "must follow decision"),
+            ({"split": "train"}, "split disagrees"),
+        ):
+            with self.subTest(changes=changes), tempfile.TemporaryDirectory() as folder:
+                output = Path(folder) / "report"
+                bad_rows = [replace(rows[0], **changes), rows[1]]
+                with self.assertRaisesRegex(ValueError, error):
+                    write_report(bad_rows, output, source="trends", metric="interest",
+                                 test_start=date(2026, 1, 6), threshold=1.0,
+                                 history=2, cost_bps=10, synthetic=True)
+                self.assertFalse(output.exists())
+
     def test_summary_keeps_test_separate(self):
         bars = [bar(0, 100), bar(1, 100), bar(2, 110), bar(3, 100)]
         item = observation(0, 80)

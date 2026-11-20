@@ -61,7 +61,19 @@ def write_report(
     if not isfinite(threshold) or not isfinite(cost_bps) or cost_bps < 0:
         raise ValueError("report threshold and cost must be finite; cost nonnegative")
     previous_position = 0
+    previous_row = None
     for row in rows:
+        if (row.executed_at <= row.decision_at or row.period_end <= row.executed_at
+                or row.period_end_session_date <= row.session_date):
+            raise ValueError("return interval must follow decision and execution")
+        if row.split != ("test" if row.session_date >= test_start else "train"):
+            raise ValueError("return split disagrees with execution session and test start")
+        if previous_row is not None and (
+            row.decision_at != previous_row.executed_at
+            or row.executed_at != previous_row.period_end
+            or row.session_date != previous_row.period_end_session_date
+        ):
+            raise ValueError("return periods are not consecutive")
         if not all(isfinite(value) for value in
                    (row.score, row.gross_return, row.trading_cost,
                     row.net_return, row.benchmark_return)):
@@ -79,6 +91,7 @@ def write_report(
                                rel_tol=1e-10, abs_tol=1e-12)):
             raise ValueError("strategy position, cost, or return disagrees with rule and benchmark")
         previous_position = expected_position
+        previous_row = row
     if (momentum_rows is None) != (momentum_lookback is None):
         raise ValueError("momentum rows and lookback must be supplied together")
     if momentum_rows is not None:
