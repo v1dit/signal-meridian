@@ -1,6 +1,7 @@
 """Conservative daily close-to-close backtesting with an execution lag."""
 
 from datetime import date, datetime
+from math import isfinite
 
 from .models import BacktestRow, MarketBar, Signal
 
@@ -20,8 +21,8 @@ def run_backtest(
     The market benchmark uses the same i+1→i+2 intervals. A missing or stale
     signal moves the strategy to cash at the next executable close.
     """
-    if cost_bps < 0:
-        raise ValueError("cost_bps must be nonnegative")
+    if not isfinite(threshold) or not isfinite(cost_bps) or cost_bps < 0:
+        raise ValueError("threshold must be finite and cost_bps finite, nonnegative")
     symbol = symbol.upper()
     selected = sorted((bar for bar in bars if bar.symbol == symbol), key=lambda bar: bar.close_at)
     if len(selected) < 3:
@@ -63,6 +64,8 @@ def run_backtest(
             period_end_session_date=(session_dates[end.close_at] if session_dates is not None
                                      else end.close_at.date()),
             score=signal.score if signal else 0.0,
+            signal_observed_at=signal.observed_at if signal else None,
+            signal_available_at=signal.available_at if signal else None,
             position=position,
             gross_return=position * market_return,
             trading_cost=cost,

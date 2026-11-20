@@ -4,6 +4,7 @@ import unittest
 import contextlib
 import io
 import json
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from indicator_lab.io import load_market, load_observations
 from indicator_lab.metrics import summarize
 from indicator_lab.models import MarketBar, Observation, Signal
 from indicator_lab.provenance import sha256_file
+from indicator_lab.report import write_report
 from indicator_lab.signals import build_spike_signals
 
 
@@ -51,6 +53,15 @@ class CsvValidationTests(unittest.TestCase):
 
 
 class SignalTests(unittest.TestCase):
+    def test_rejects_signal_with_future_measurement_or_nonfinite_score(self):
+        decision = BASE + timedelta(days=2)
+        with self.assertRaisesRegex(ValueError, "cannot precede observed_at"):
+            Signal("ABC", decision, "trends", "interest",
+                   decision, decision - timedelta(days=1), 50, 1.0)
+        with self.assertRaisesRegex(ValueError, "must be finite"):
+            Signal("ABC", decision, "trends", "interest",
+                   decision, decision, 50, float("nan"))
+
     def test_late_observation_is_invisible_until_available(self):
         bars = [bar(day, 100) for day in range(7)]
         observations = [observation(0, 10), observation(1, 20),
@@ -104,6 +115,44 @@ class BacktestTests(unittest.TestCase):
         self.assertEqual(rows[1].position, 0)
         self.assertAlmostEqual(rows[1].trading_cost, 0.001)
         self.assertEqual(rows[0].split, "test")
+
+    def test_zero_score_signal_differs_from_missing_signal_at_zero_threshold(self):
+        bars = [bar(day, 100 + day) for day in range(4)]
+        signal = Signal("ABC", bars[0].close_at, "trends", "interest",
+                        bars[0].close_at, bars[0].close_at, 50, 0.0)
+        rows = run_backtest(bars, [signal], symbol="ABC", test_start=date(2026, 1, 6),
+                            threshold=0.0, cost_bps=10)
+        self.assertEqual([row.position for row in rows], [1, 0])
+        self.assertIsNotNone(rows[0].signal_available_at)
+        self.assertIsNone(rows[1].signal_available_at)
+        self.assertEqual([row.score for row in rows], [0.0, 0.0])
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder) / "report"
+            write_report(rows, output, source="trends", metric="interest",
+                         test_start=date(2026, 1, 6), threshold=0.0, history=2,
+                         cost_bps=10, synthetic=True)
+            with (output / "periods.csv").open(newline="", encoding="utf-8") as handle:
+                ledger = list(csv.DictReader(handle))
+            self.assertTrue(ledger[0]["signal_available_at"])
+            self.assertEqual(ledger[1]["signal_available_at"], "")
+            html = (output / "index.html").read_text()
+            self.assertIn("<td>1</td><td>+0.00</td>", html)
+            self.assertIn("<td>0</td><td>—</td>", html)
+
+    def test_report_rejects_strategy_return_inconsistent_with_position(self):
+        bars = [bar(day, 100 + day) for day in range(4)]
+        signal = Signal("ABC", bars[0].close_at, "trends", "interest",
+                        bars[0].close_at, bars[0].close_at, 50, 2.0)
+        rows = run_backtest(bars, [signal], symbol="ABC", test_start=date(2026, 1, 6),
+                            threshold=1.0, cost_bps=10)
+        bad_rows = [replace(rows[0], net_return=0.8), rows[1]]
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder) / "report"
+            with self.assertRaisesRegex(ValueError, "disagrees with rule"):
+                write_report(bad_rows, output, source="trends", metric="interest",
+                             test_start=date(2026, 1, 6), threshold=1.0, history=2,
+                             cost_bps=10, synthetic=True)
+            self.assertFalse(output.exists())
 
     def test_summary_keeps_test_separate(self):
         bars = [bar(0, 100), bar(1, 100), bar(2, 110), bar(3, 100)]

@@ -5,7 +5,7 @@ import json
 from dataclasses import asdict
 from datetime import date
 from html import escape
-from math import isfinite
+from math import isclose, isfinite
 from pathlib import Path
 
 from .baselines import MOMENTUM_FIELDS, MOMENTUM_POLICY
@@ -26,6 +26,10 @@ def _percent(value: float | int | None) -> str:
 
 def _number(value: float | int | None) -> str:
     return "—" if value is None else f"{value:.2f}"
+
+
+def _signal_score(row: BacktestRow) -> str:
+    return f"{row.score:+.2f}" if row.signal_available_at is not None else "—"
 
 
 def write_report(
@@ -54,6 +58,27 @@ def write_report(
         raise ValueError("imported-data reports require a provenance manifest")
     if synthetic and experiment_spec is not None:
         raise ValueError("synthetic reports cannot attach an imported-data experiment spec")
+    if not isfinite(threshold) or not isfinite(cost_bps) or cost_bps < 0:
+        raise ValueError("report threshold and cost must be finite; cost nonnegative")
+    previous_position = 0
+    for row in rows:
+        if not all(isfinite(value) for value in
+                   (row.score, row.gross_return, row.trading_cost,
+                    row.net_return, row.benchmark_return)):
+            raise ValueError("strategy ledger contains nonfinite values")
+        if row.signal_available_at is None and row.score != 0.0:
+            raise ValueError("missing strategy signal must use a zero score placeholder")
+        expected_position = (int(row.score >= threshold)
+                             if row.signal_available_at is not None else 0)
+        expected_cost = abs(expected_position - previous_position) * cost_bps / 10_000.0
+        expected_gross = expected_position * row.benchmark_return
+        if (row.position != expected_position
+                or not isclose(row.trading_cost, expected_cost, rel_tol=1e-10, abs_tol=1e-12)
+                or not isclose(row.gross_return, expected_gross, rel_tol=1e-10, abs_tol=1e-12)
+                or not isclose(row.net_return, expected_gross - expected_cost,
+                               rel_tol=1e-10, abs_tol=1e-12)):
+            raise ValueError("strategy position, cost, or return disagrees with rule and benchmark")
+        previous_position = expected_position
     if (momentum_rows is None) != (momentum_lookback is None):
         raise ValueError("momentum rows and lookback must be supplied together")
     if momentum_rows is not None:
@@ -251,7 +276,7 @@ def write_report(
             )
     recent_rows = "".join(
         f"<tr><td>{row.session_date}</td><td>{row.split.title()}</td>"
-        f"<td>{row.position}</td><td>{row.score:+.2f}</td>"
+        f"<td>{row.position}</td><td>{_signal_score(row)}</td>"
         f"<td>{_percent(row.net_return)}</td><td>{_percent(row.benchmark_return)}</td></tr>"
         for row in rows[-12:]
     )

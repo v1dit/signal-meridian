@@ -57,9 +57,14 @@ class Signal:
 
     def __post_init__(self) -> None:
         require_utc(self.decision_at, "decision_at")
+        require_utc(self.observed_at, "observed_at")
         require_utc(self.available_at, "available_at")
+        if self.observed_at > self.available_at:
+            raise ValueError("signal available_at cannot precede observed_at")
         if self.available_at > self.decision_at:
             raise ValueError("signal uses information unavailable at decision time")
+        if not isfinite(self.value) or not isfinite(self.score):
+            raise ValueError("signal value and score must be finite")
 
 
 @dataclass(frozen=True)
@@ -71,10 +76,22 @@ class BacktestRow:
     period_end: datetime
     period_end_session_date: date
     score: float
+    signal_observed_at: datetime | None
+    signal_available_at: datetime | None
     position: int
     gross_return: float
     trading_cost: float
     net_return: float
     benchmark_return: float
     split: str
+
+    def __post_init__(self) -> None:
+        if (self.signal_observed_at is None) != (self.signal_available_at is None):
+            raise ValueError("backtest signal timestamps must both be present or absent")
+        if self.signal_observed_at is not None:
+            require_utc(self.signal_observed_at, "signal_observed_at")
+            require_utc(self.signal_available_at, "signal_available_at")
+            if (self.signal_observed_at > self.signal_available_at
+                    or self.signal_available_at > self.decision_at):
+                raise ValueError("backtest signal uses information after its decision")
 
