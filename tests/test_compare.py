@@ -445,6 +445,50 @@ class CompareTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, error):
                     compare_reports(self.us, self.india, self.output)
 
+    def test_rejects_coverage_summary_that_disagrees_with_hashed_ledger(self):
+        for path, value, error in (
+            (("all", "decisions"), 4, "summary counts"),
+            (("test", "statuses", "stale"), 0, "summary counts"),
+            (("test", "statuses", "usable"), True, "summary counts"),
+            (("test", "usable_share"), 0.5, "usable share"),
+            (("train", "usable_share"), 0.0, "usable share"),
+        ):
+            with self.subTest(path=path):
+                self.write_sources(include_coverage=True)
+                summary_path = self.us / "summary.json"
+                summary = json.loads(summary_path.read_text())
+                item = summary["coverage"]["summary"]
+                for key in path[:-1]:
+                    item = item[key]
+                item[path[-1]] = value
+                summary_path.write_text(json.dumps(summary))
+                with self.assertRaisesRegex(ValueError, error):
+                    compare_reports(self.us, self.india, self.output)
+
+    def test_rejects_rehashed_extra_coverage_decision_without_summary_update(self):
+        self.write_sources(include_coverage=True)
+        path = self.us / "coverage.csv"
+        with path.open(newline="", encoding="utf-8") as handle:
+            reader = csv.DictReader(handle)
+            fields, ledger = reader.fieldnames, list(reader)
+        extra = dict(ledger[0])
+        extra.update({"decision_at": "2026-01-02T21:00:00+00:00",
+                      "executed_at": "2026-01-03T21:00:00+00:00",
+                      "session_date": "2026-01-03", "split": "train",
+                      "status": "no_observation", "available_observations": "0",
+                      "latest_observed_at": "", "latest_available_at": "",
+                      "age_days": ""})
+        with path.open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=fields)
+            writer.writeheader()
+            writer.writerows([extra, *ledger])
+        summary_path = self.us / "summary.json"
+        summary = json.loads(summary_path.read_text())
+        summary["coverage"]["ledger_sha256"] = sha256_file(path)
+        summary_path.write_text(json.dumps(summary))
+        with self.assertRaisesRegex(ValueError, "summary counts"):
+            compare_reports(self.us, self.india, self.output)
+
 
 if __name__ == "__main__":
     unittest.main()

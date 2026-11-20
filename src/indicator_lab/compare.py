@@ -90,6 +90,32 @@ def _load_coverage(directory: Path, metadata: object, periods: list[dict]) -> tu
             or item["available"] != period["signal_available"]
         ):
             raise ValueError(f"{directory}: coverage source times disagree with strategy signal")
+    summary = metadata.get("summary")
+    if not isinstance(summary, dict):
+        raise ValueError(f"{directory}: missing coverage summary")
+    for split in ("all", "train", "test"):
+        selected = [row for row in rows.values() if split == "all" or row["split"] == split]
+        counts = {status: sum(row["status"] == status for row in selected)
+                  for status in STATUSES}
+        expected_share = counts["usable"] / len(selected) if selected else None
+        item = summary.get(split)
+        if (not isinstance(item, dict)
+                or type(item.get("decisions")) is not int
+                or item["decisions"] != len(selected)
+                or not isinstance(item.get("statuses"), dict)
+                or set(item["statuses"]) != set(STATUSES)
+                or any(type(item["statuses"][status]) is not int
+                       or item["statuses"][status] != count
+                       for status, count in counts.items())):
+            raise ValueError(f"{directory}: coverage summary counts disagree with ledger")
+        share = item.get("usable_share")
+        if expected_share is None:
+            valid_share = share is None
+        else:
+            valid_share = (type(share) in (int, float) and isfinite(share)
+                           and isclose(share, expected_share, rel_tol=1e-12, abs_tol=1e-12))
+        if not valid_share:
+            raise ValueError(f"{directory}: coverage summary usable share disagrees with ledger")
     return rows, expected_hash
 
 
