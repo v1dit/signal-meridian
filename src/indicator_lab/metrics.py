@@ -43,14 +43,17 @@ def summarize(rows: list[BacktestRow]) -> dict[str, dict[str, dict[str, float | 
     }
 
 
-def position_activity(periods: list[tuple[str, int, float]]) -> dict[str, dict]:
-    """Summarize exposure and recorded costs without resetting at the test split."""
+def position_activity(periods: list[tuple[str, int, float]], *,
+                      initial_position: int = 0) -> dict[str, dict]:
+    """Summarize exposure and costs, carrying the supplied opening position."""
+    if type(initial_position) is not int or initial_position not in (0, 1):
+        raise ValueError("activity opening position must be binary")
     result = {
         split: {"periods": 0, "long_periods": 0, "entries": 0, "exits": 0,
                 "position_changes": 0, "charged_cost_bps": 0.0}
         for split in ("all", "train", "test")
     }
-    previous_position = 0
+    previous_position = initial_position
     for split, position, cost in periods:
         if split not in ("train", "test") or type(position) is not int or position not in (0, 1):
             raise ValueError("activity requires train/test splits and binary positions")

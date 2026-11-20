@@ -215,13 +215,42 @@ class CompareTests(unittest.TestCase):
     def test_compares_full_ordinary_report_with_all_diagnostics(self):
         self.write_sources(include_coverage=True, include_control=True,
                            include_momentum=True)
-        json_path, _ = compare_reports(self.us, self.india, self.output)
+        json_path, html_path = compare_reports(self.us, self.india, self.output)
         result = json.loads(json_path.read_text())
         for market in result["markets"].values():
             self.assertIsNotNone(market["coverage"])
             self.assertIsNotNone(market["delayed_attention"])
             self.assertIsNotNone(market["momentum"])
             self.assertEqual(market["momentum"]["periods"], market["strategy"]["periods"])
+            self.assertEqual(market["activity"]["strategy"]["periods"],
+                             market["strategy"]["periods"])
+        us = result["markets"]["us"]["activity"]
+        india = result["markets"]["india"]["activity"]
+        self.assertEqual(us["strategy"]["position_changes"], 0)
+        self.assertEqual(india["strategy"]["entries"], 1)
+        self.assertEqual(us["momentum"]["entries"], 1)
+        self.assertEqual(us["momentum"]["exits"], 1)
+        self.assertAlmostEqual(us["momentum"]["charged_cost_bps"], 20.0)
+        self.assertAlmostEqual(india["momentum"]["charged_cost_bps"], 10.0)
+        self.assertIn("Position activity", html_path.read_text())
+        self.assertIn("preceding source-report period", html_path.read_text())
+
+    def test_rejects_invalid_strategy_activity_in_rehashed_ledger(self):
+        path = self.us / "periods.csv"
+        with path.open(newline="", encoding="utf-8") as handle:
+            reader = csv.DictReader(handle)
+            fields, ledger = reader.fieldnames, list(reader)
+        ledger[1]["trading_cost"] = "-0.001"
+        with path.open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=fields)
+            writer.writeheader()
+            writer.writerows(ledger)
+        summary_path = self.us / "summary.json"
+        summary = json.loads(summary_path.read_text())
+        summary["periods_sha256"] = sha256_file(path)
+        summary_path.write_text(json.dumps(summary))
+        with self.assertRaisesRegex(ValueError, "strategy position or trading cost"):
+            compare_reports(self.us, self.india, self.output)
 
     def test_rejects_unmatched_or_rehashed_invalid_momentum(self):
         self.write_sources(include_momentum=True, india_momentum=False)

@@ -27,6 +27,14 @@ class PositionActivityTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "binary positions"):
             position_activity([("test", 2, 0.0)])
 
+    def test_selected_window_carries_opening_position(self):
+        activity = position_activity([("test", 1, 0.0), ("test", 0, 0.001)],
+                                     initial_position=1)["test"]
+        self.assertEqual(activity["entries"], 0)
+        self.assertEqual(activity["exits"], 1)
+        self.assertEqual(activity["position_changes"], 1)
+        self.assertEqual(activity["exposure_share"], 0.5)
+
 
 if __name__ == "__main__":
     unittest.main()

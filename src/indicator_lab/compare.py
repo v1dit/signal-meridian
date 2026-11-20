@@ -10,14 +10,14 @@ from pathlib import Path
 from .baselines import MOMENTUM_POLICY
 from .coverage import STATUSES
 from .io import parse_timestamp
-from .metrics import series_metrics
+from .metrics import position_activity, series_metrics
 from .provenance import sha256_file
 
 MATCHED_SETTINGS = ("source", "metric", "signal_policy", "momentum_policy", "history", "max_age_days", "momentum_lookback", "control_lag_sessions", "threshold",
                     "cost_bps", "test_start", "execution")
 REQUIRED_PERIOD_COLUMNS = {"symbol", "split", "decision_at", "executed_at",
                            "session_date", "period_end_session_date",
-                           "net_return", "benchmark_return"}
+                           "position", "trading_cost", "net_return", "benchmark_return"}
 REQUIRED_CONTROL_COLUMNS = {"control_source_decision_at", "control_source_available_at",
                             "control_score", "control_position", "control_trading_cost",
                             "control_net_return"}
@@ -164,8 +164,11 @@ def _load_report(directory: str | Path) -> dict:
                 if execution <= decision:
                     raise ValueError("execution must follow decision")
                 net, benchmark = float(row["net_return"]), float(row["benchmark_return"])
+                position, trading_cost = int(row["position"]), float(row["trading_cost"])
                 if not isfinite(net) or not isfinite(benchmark):
                     raise ValueError("returns must be finite")
+                if position not in (0, 1) or not isfinite(trading_cost) or trading_cost < 0:
+                    raise ValueError("strategy position or trading cost is invalid")
                 if row["split"] not in {"train", "test"}:
                     raise ValueError("invalid split")
                 if row["symbol"] != summary["config"].get("symbol"):
@@ -174,7 +177,7 @@ def _load_report(directory: str | Path) -> dict:
                     raise ValueError("period decisions are not strictly ordered")
                 if rows and decision != rows[-1]["execution"]:
                     raise ValueError("period decisions do not follow prior executions")
-                momentum_net = None
+                momentum_net = momentum_position = momentum_cost = None
                 if momentum_metadata is not None:
                     reference_at = row["momentum_reference_close_at"]
                     reference_close_text = row["momentum_reference_close"]
@@ -202,20 +205,20 @@ def _load_report(directory: str | Path) -> dict:
                     elif (reference_close_text or decision_close_text or available_at or score_text
                           or len(rows) >= momentum_lookback):
                         raise ValueError("momentum source is missing or incomplete")
-                    position = int(row["momentum_position"])
+                    momentum_position = int(row["momentum_position"])
                     expected_position = int(score >= 0) if reference_at else 0
-                    if position not in (0, 1) or position != expected_position:
+                    if momentum_position not in (0, 1) or momentum_position != expected_position:
                         raise ValueError("momentum position does not match source score")
-                    cost = float(row["momentum_trading_cost"])
+                    momentum_cost = float(row["momentum_trading_cost"])
                     momentum_net = float(row["momentum_net_return"])
-                    expected_cost = abs(position - previous_momentum_position) * summary["config"]["cost_bps"] / 10_000.0
-                    if (not isfinite(cost) or not isfinite(momentum_net)
-                            or not isclose(cost, expected_cost, rel_tol=1e-10, abs_tol=1e-12)
-                            or not isclose(momentum_net, position * benchmark - cost,
+                    expected_cost = abs(momentum_position - previous_momentum_position) * summary["config"]["cost_bps"] / 10_000.0
+                    if (not isfinite(momentum_cost) or not isfinite(momentum_net)
+                            or not isclose(momentum_cost, expected_cost, rel_tol=1e-10, abs_tol=1e-12)
+                            or not isclose(momentum_net, momentum_position * benchmark - momentum_cost,
                                            rel_tol=1e-10, abs_tol=1e-12)):
                         raise ValueError("momentum cost or return does not match period ledger")
-                    previous_momentum_position = position
-                control_net = None
+                    previous_momentum_position = momentum_position
+                control_net = control_position = control_cost = None
                 if control_metadata is not None:
                     source_at = row["control_source_decision_at"]
                     available_at = row["control_source_available_at"]
@@ -236,25 +239,28 @@ def _load_report(directory: str | Path) -> dict:
                         control_source_count += 1
                     elif score_text:
                         raise ValueError("delayed control score has no source")
-                    position = int(row["control_position"])
+                    control_position = int(row["control_position"])
                     expected_position = int(score >= summary["config"]["threshold"]) if source_at else 0
-                    if position not in (0, 1) or position != expected_position:
+                    if control_position not in (0, 1) or control_position != expected_position:
                         raise ValueError("delayed control position does not match source score")
-                    cost = float(row["control_trading_cost"])
+                    control_cost = float(row["control_trading_cost"])
                     control_net = float(row["control_net_return"])
-                    expected_cost = abs(position - previous_control_position) * summary["config"]["cost_bps"] / 10_000.0
-                    if (not isfinite(cost) or not isfinite(control_net)
-                            or not isclose(cost, expected_cost, rel_tol=1e-10, abs_tol=1e-12)
-                            or not isclose(control_net, position * benchmark - cost,
+                    expected_cost = abs(control_position - previous_control_position) * summary["config"]["cost_bps"] / 10_000.0
+                    if (not isfinite(control_cost) or not isfinite(control_net)
+                            or not isclose(control_cost, expected_cost, rel_tol=1e-10, abs_tol=1e-12)
+                            or not isclose(control_net, control_position * benchmark - control_cost,
                                            rel_tol=1e-10, abs_tol=1e-12)):
                         raise ValueError("delayed control cost or return does not match period ledger")
-                    previous_control_position = position
+                    previous_control_position = control_position
             except (TypeError, ValueError) as exc:
                 raise ValueError(f"{periods_path}:{line}: {exc}") from exc
             rows.append({"start": start, "end": end, "decision": decision,
                          "execution": execution, "net": net,
+                         "position": position, "cost": trading_cost,
                          "benchmark": benchmark, "control_net": control_net,
+                         "control_position": control_position, "control_cost": control_cost,
                          "momentum_net": momentum_net,
+                         "momentum_position": momentum_position, "momentum_cost": momentum_cost,
                          "split": row["split"]})
     if len(rows) != summary.get("periods"):
         raise ValueError(f"{directory}: period count does not match report summary")
@@ -269,7 +275,7 @@ def _load_report(directory: str | Path) -> dict:
         raise ValueError(f"{directory}: test sessions are not strictly ordered")
     coverage, coverage_hash = _load_coverage(directory, summary.get("coverage"), rows)
     return {"config": summary["config"], "provenance": summary.get("provenance"),
-            "test_rows": test_rows, "summary_sha256": sha256_file(summary_path),
+            "rows": rows, "test_rows": test_rows, "summary_sha256": sha256_file(summary_path),
             "periods_sha256": expected_hash, "coverage": coverage,
             "coverage_sha256": coverage_hash, "control": control_metadata,
             "momentum": momentum_metadata}
@@ -309,16 +315,35 @@ def compare_reports(us_directory: str | Path, india_directory: str | Path,
         raise ValueError("reports have no overlapping out-of-sample date window")
     results = {}
     for label, report in (("us", us), ("india", india)):
-        selected = [row for row in report["test_rows"]
-                    if row["start"] >= start and row["end"] <= end]
-        if not selected:
+        selected_indices = [index for index, row in enumerate(report["rows"])
+                            if row["split"] == "test" and row["start"] >= start
+                            and row["end"] <= end]
+        if not selected_indices:
             raise ValueError(f"{label} report has no complete interval in shared window")
+        if selected_indices != list(range(selected_indices[0], selected_indices[-1] + 1)):
+            raise ValueError(f"{label} selected return periods are not consecutive")
+        selected = [report["rows"][index] for index in selected_indices]
+        previous = report["rows"][selected_indices[0] - 1] if selected_indices[0] else None
         strategy = series_metrics([row["net"] for row in selected])
         benchmark = series_metrics([row["benchmark"] for row in selected])
         control = (series_metrics([row["control_net"] for row in selected])
                    if report["control"] is not None else None)
         momentum = (series_metrics([row["momentum_net"] for row in selected])
                     if report["momentum"] is not None else None)
+        activity = {}
+        for name, position_key, cost_key in (
+            ("strategy", "position", "cost"),
+            ("momentum", "momentum_position", "momentum_cost"),
+            ("delayed_attention", "control_position", "control_cost"),
+        ):
+            if name == "momentum" and momentum is None:
+                continue
+            if name == "delayed_attention" and control is None:
+                continue
+            activity[name] = position_activity(
+                [("test", row[position_key], row[cost_key]) for row in selected],
+                initial_position=previous[position_key] if previous is not None else 0,
+            )["test"]
         coverage = None
         if report["coverage"] is not None:
             counts = {status: sum(report["coverage"][row["execution"]]["status"] == status
@@ -335,6 +360,7 @@ def compare_reports(us_directory: str | Path, india_directory: str | Path,
             "benchmark": benchmark,
             "momentum": momentum,
             "delayed_attention": control,
+            "activity": activity,
             "return_gap": strategy["total_return"] - benchmark["total_return"],
             "signal_control_gap": (strategy["total_return"] - control["total_return"]
                                    if control is not None else None),
@@ -356,6 +382,7 @@ def compare_reports(us_directory: str | Path, india_directory: str | Path,
                                if us["control"] is not None else None),
         "momentum_definition": ("past-only price momentum, starting in cash at the first source-report period and evaluated on the selected complete test return intervals"
                                 if us["momentum"] is not None else None),
+        "activity_definition": "long exposure, position changes, and recorded cost charges on selected complete test intervals; opening position comes from the preceding source-report period",
         "interpretation": "Local-currency returns on each exchange's own sessions; no FX conversion or matched-day claim",
     }
     output_directory = Path(output_directory)
@@ -407,6 +434,23 @@ def compare_reports(us_directory: str | Path, india_directory: str | Path,
 <div class="detail"><span>Strategy volatility</span><b>{_pct(item['strategy']['annualized_volatility'])}</b></div>
 {coverage_detail}
 <div class="detail"><span>Sessions covered</span><b>{item['first_session']} – {item['last_period_end']}</b></div></article>""")
+    activity_rows = []
+    for label, caption in (("us", "United States"), ("india", "India")):
+        item = results[label]
+        for name, display_name in (("strategy", "Signal strategy"),
+                                   ("momentum", "Price momentum"),
+                                   ("delayed_attention", "Delayed attention")):
+            activity = item["activity"].get(name)
+            if activity is None:
+                continue
+            activity_rows.append(
+                f"<tr><td>{caption} / {escape(item['symbol'])}</td><td>{display_name}</td>"
+                f"<td>{activity['long_periods']} / {activity['periods']}</td>"
+                f"<td>{activity['exposure_share']:.1%}</td>"
+                f"<td>{activity['entries']}</td><td>{activity['exits']}</td>"
+                f"<td>{activity['position_changes']}</td>"
+                f"<td>{activity['charged_cost_bps']:.2f}</td></tr>"
+            )
     warning = ("SYNTHETIC COMPARISON · NOT MARKET EVIDENCE" if synthetic
                else "IMPORTED DATA · CHECK SOURCE COVERAGE AND MAPPING")
     control_note = (
@@ -443,12 +487,14 @@ h1 {{font-size:clamp(54px,8vw,102px);line-height:.89;letter-spacing:-.07em;font-
 .return span,.gap span {{font-size:12px;color:var(--muted)}} .return strong {{font-size:37px;font-weight:500;letter-spacing:-.06em}} .gap {{border-top:2px solid var(--ink);margin-top:12px}} .gap b {{font-size:29px;font-weight:500;color:var(--red)}}
 .detail {{font-size:12px}} .detail span {{color:var(--muted)}} .detail b {{font-weight:500;text-align:right}}
 .notes {{display:grid;grid-template-columns:1fr 1fr;gap:55px;padding:50px 0;border-bottom:2px solid var(--ink)}} .notes h2 {{font-size:30px;font-weight:500;margin:10px 0}}
+.activity {{padding:48px 0 30px;border-bottom:2px solid var(--ink)}} .activity h2 {{font-size:34px;font-weight:500;margin:8px 0 20px}} .activity-table {{overflow-x:auto}} .activity table {{width:100%;border-collapse:collapse;font:12px ui-monospace,SFMono-Regular,monospace;min-width:760px}} .activity th,.activity td {{text-align:left;border-top:1px solid var(--line);padding:12px 10px}} .activity th {{color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.07em}} .activity p {{font-size:13px;line-height:1.5;color:#40504b;max-width:850px}}
 .notes p {{font-size:16px;line-height:1.5;color:#40504b;margin:0}} .control-note {{font-size:14px;line-height:1.6;color:#40504b;border-bottom:1px solid var(--line);padding:20px 0;margin:0}} footer {{display:flex;justify-content:space-between;gap:20px;margin-top:20px;color:var(--muted);font-size:11px;text-transform:uppercase}}
 @media(max-width:760px) {{main {{padding:22px}} .intro,.markets,.notes {{grid-template-columns:1fr;gap:25px}} .intro {{padding:48px 0}} .market {{padding:26px}} .market h2 {{font-size:55px}} footer {{flex-direction:column}}}}
 </style></head><body><main><header><div class="brand">INDICATOR<em> / </em>LAB</div><div class="stamp">MARKET COMPARISON 001<br>{escape(warning)}</div></header>
 <section class="intro"><div><div class="eyebrow">Out-of-sample / cross-market review</div><h1>One rule.<br>Two markets.</h1></div>
 <p>Shared window: {start} to {end}. The signal definition and costs match; each market uses its own exchange sessions and local-currency benchmark.</p></section>
 <section class="markets">{''.join(cards)}</section>
+<section class="activity"><div class="eyebrow">Selected complete test intervals</div><h2>Position activity</h2><div class="activity-table"><table><thead><tr><th>Market</th><th>Rule</th><th>Long periods</th><th>Exposure</th><th>Entries</th><th>Exits</th><th>Changes</th><th>Charged cost (bp)</th></tr></thead><tbody>{''.join(activity_rows)}</tbody></table></div><p>Position changes use the immediately preceding source-report period, even when it lies outside the shared window. Charged costs sum the recorded basis-point deductions on selected intervals; they are not compounded return drag. Buy and hold is continuously long and uncharged.</p></section>
 <p class="control-note">{momentum_note}</p>
 <p class="control-note">{control_note}</p>
 <section class="notes"><div><div class="eyebrow">01 / What is comparable</div><h2>A fixed research rule.</h2><p>Source, metric, signal policy, history, stale-data limit, threshold, cost, and test start match across the two reports. Returns are recomputed from complete test intervals inside the shared date window.</p></div>
