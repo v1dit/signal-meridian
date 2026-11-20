@@ -104,6 +104,10 @@ number of observations available never falls. The newest measured period
 cannot move backward or change availability time without a newly available
 observation. These checks reject rehashed, reordered, or internally
 contradictory ledgers before comparison.
+It also requires the return ledger to start at the first usable coverage
+decision and continue through every later executable decision, even when the
+source becomes stale and the strategy holds cash. A shortened, rehashed
+period ledger fails this check before shared-window results are shown.
 
 Two reports using the current signal policy can compare without coverage, but
 the dashboard marks coverage as not recorded. Reports from an older signal

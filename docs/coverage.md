@@ -51,8 +51,10 @@ Coverage includes the history warm-up before the first signal. The return
 ledger and benchmark begin at the first usable signal, so their period count
 can be smaller than the number of candidate decisions shown here. After that
 start, a stale or absent signal moves the strategy to cash at the next
-executable close. The train/test split is based on the execution session date,
-not the source's observed date or its UTC calendar date.
+executable close. Report creation checks that every executable coverage
+decision from that first usable signal onward has a return row; later cash
+periods cannot be omitted. The train/test split is based on the execution
+session date, not the source's observed date or its UTC calendar date.
 
 The ordinary `periods.csv` separately records the observed and available
 timestamps of the signal actually used on each return period. Empty signal

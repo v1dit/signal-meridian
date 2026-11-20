@@ -137,6 +137,12 @@ def _load_coverage(directory: Path, metadata: object, periods: list[dict], *,
         if (current["observed"] != previous["observed"]
                 and current["available"] <= previous["decision"]):
             raise ValueError(f"{directory}: newer measured period was already available earlier")
+    first_usable = next((index for index, (_, item) in enumerate(ordered)
+                         if item["status"] == "usable"), None)
+    if (first_usable is None
+            or [execution for execution, _ in ordered[first_usable:]]
+            != [period["execution"] for period in periods]):
+        raise ValueError(f"{directory}: return ledger must cover every decision from first usable coverage")
     summary = metadata.get("summary")
     if not isinstance(summary, dict):
         raise ValueError(f"{directory}: missing coverage summary")

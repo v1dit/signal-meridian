@@ -140,6 +140,12 @@ def write_report(
                 or parse_timestamp(item["latest_available_at"]) != row.signal_available_at
             ):
                 raise ValueError("coverage source times disagree with strategy signal")
+        first_usable = next((index for index, item in enumerate(coverage["rows"])
+                             if item["status"] == "usable"), None)
+        if (first_usable is None
+                or [item["decision_at"] for item in coverage["rows"][first_usable:]]
+                != [row.decision_at.isoformat() for row in rows]):
+            raise ValueError("return ledger must cover every decision from first usable coverage")
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     summary = summarize(rows)

@@ -79,11 +79,14 @@
 - Cross-market comparison verifies that coverage decisions follow consecutive
   fill closes and that available-observation counts and newest measured
   periods advance consistently across the complete ledger.
+- Ordinary report creation and cross-market comparison require the return
+  ledger to start at the first usable coverage decision and include every
+  later executable decision, including stale cash periods.
 
 ## Next valuable work
 
-1. Verify that a source report starts at its first usable coverage decision
-   and includes every later executable decision in its return ledger.
+1. Recompute source-report summary metrics and position activity from the
+   hash-bound return ledger before using reports in cross-market comparison.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are

@@ -236,6 +236,17 @@ class CompareTests(unittest.TestCase):
                                  synthetic=True, coverage=coverage)
                 self.assertFalse(invalid.exists())
 
+    def test_report_writer_rejects_missing_later_cash_period(self):
+        rows = make_rows("ABC", 5, [0.1, -0.02, 0.03],
+                         ["usable", "usable", "stale"])
+        output = self.output / "truncated"
+        with self.assertRaisesRegex(ValueError, "every decision from first usable"):
+            write_report(rows[:-1], output, source="trends", metric="search_interest",
+                         test_start=date(2026, 1, 5), threshold=1.0, history=2,
+                         max_age_days=7, cost_bps=10, synthetic=True,
+                         coverage=coverage_for(rows, ["usable", "usable", "stale"]))
+        self.assertFalse(output.exists())
+
     def test_compares_delayed_control_on_complete_shared_test_periods(self):
         self.write_sources(include_control=True)
         json_path, html_path = compare_reports(self.us, self.india, self.output)
@@ -571,6 +582,32 @@ class CompareTests(unittest.TestCase):
         summary_path.write_text(json.dumps(summary))
         with self.assertRaisesRegex(ValueError, "not chronological and continuous"):
             compare_reports(self.us, self.india, self.output)
+
+    def test_rejects_rehashed_return_ledger_with_missing_coverage_period(self):
+        for missing in ("first usable", "later stale"):
+            with self.subTest(missing=missing):
+                self.write_sources(include_coverage=True)
+                path = self.us / "periods.csv"
+                with path.open(newline="", encoding="utf-8") as handle:
+                    reader = csv.DictReader(handle)
+                    fields, ledger = reader.fieldnames, list(reader)
+                if missing == "first usable":
+                    ledger = ledger[1:]
+                    ledger[0]["trading_cost"] = "0.001"
+                    ledger[0]["net_return"] = "-0.021"
+                else:
+                    ledger = ledger[:-1]
+                with path.open("w", newline="", encoding="utf-8") as handle:
+                    writer = csv.DictWriter(handle, fieldnames=fields)
+                    writer.writeheader()
+                    writer.writerows(ledger)
+                summary_path = self.us / "summary.json"
+                summary = json.loads(summary_path.read_text())
+                summary["periods"] = len(ledger)
+                summary["periods_sha256"] = sha256_file(path)
+                summary_path.write_text(json.dumps(summary))
+                with self.assertRaisesRegex(ValueError, "every decision from first usable"):
+                    compare_reports(self.us, self.india, self.output)
 
 
 if __name__ == "__main__":
