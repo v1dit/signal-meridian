@@ -63,11 +63,16 @@
 - Cross-market position activity on complete shared-window test intervals,
   with the opening position carried from the prior source-report period and
   each exchange's own session count retained.
+- Strategy return rows now retain the selected signal's observed and available
+  times, distinguishing a missing signal from a real zero. Ordinary reports
+  and cross-market comparison verify position, cost, and return arithmetic
+  against the recorded rule and benchmark before showing results.
 
 ## Next valuable work
 
-1. Validate the ordinary strategy's recorded position, transition cost, and
-   net return against its score and benchmark before cross-market comparison.
+1. Reconcile each strategy row's signal presence with its source-coverage
+   status when a coverage ledger is attached, including stale and missing
+   periods after the first signal.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are

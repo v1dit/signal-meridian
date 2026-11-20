@@ -91,3 +91,15 @@ own collector. Guessed timestamps are rejected. The manifest records claims
 about provenance; SHA-256 verifies that the source files have not changed
 since those claims were written.
 
+## Return ledger
+
+An ordinary report writes `periods.csv`, with its SHA-256 digest in
+`summary.json`. Each strategy return row records the signal's measured-period
+`signal_observed_at` and first usable `signal_available_at`. Both are empty
+when the decision has no usable signal. In that case `score` is a zero
+placeholder and the strategy holds cash, even when the rule threshold is zero.
+A real zero score has populated source timestamps and can open a position at
+a zero threshold. The writer checks the source times, threshold decision,
+position-change cost, and gross and net return against the same executable
+benchmark interval before saving a report.
+

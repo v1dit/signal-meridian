@@ -8,6 +8,8 @@ Do Google Trends or Reddit attention signals predict stock returns on genuinely 
 
 - Each alternative-data observation records both when it describes activity (`observed_at`) and when a researcher could have used it (`available_at`).
 - A signal may use only observations whose `available_at` is no later than the decision time.
+- Record the selected signal's observed and availability times on each return
+  row; an absent signal must remain distinct from a real zero score.
 - Among available observations, select the newest measured period by
   `observed_at`; measure freshness from that period end, not its capture time.
 - A daily decision executes at a later market close. This deliberately conservative lag avoids assuming access to a same-close fill.

@@ -90,7 +90,8 @@ below the common benchmark alongside it.
 Ordinary reports include [source coverage diagnostics](docs/coverage.md) for
 every executable decision, including signal warm-up and stale-data periods.
 Use `coverage` when an imported source has no usable signal and a backtest
-cannot run.
+cannot run. The [return ledger](docs/data-contract.md) records the observed and
+available times of the signal used for each strategy decision.
 
 For imported single-rule, sensitivity, and walk-forward analyses, create an
 [experiment specification](docs/experiment-spec.md) before reviewing test

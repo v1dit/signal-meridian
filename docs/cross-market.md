@@ -36,6 +36,15 @@ shared local-date window, then recomputes strategy, local benchmark, price
 momentum, and delayed-attention control metrics for each market. The output is
 `comparison.json` and an offline `index.html` dashboard.
 
+Before selecting a shared window, comparison validates the strategy's
+hash-bound return ledger: each populated signal source must have been observed
+and available by its decision close; a missing source means cash even if the
+threshold is zero. It checks the recorded position against the score and
+threshold, then recomputes transition cost, gross return, and net return from
+the benchmark interval. This audits the reported rule arithmetic and timing;
+it does not independently rebuild each attention score from the original
+provider observations or prove the provider's historical availability claim.
+
 The comparison also recomputes position activity for the signal strategy and
 both baselines on those selected intervals. `comparison.json` and the dashboard
 show long exposure, entries, exits, position changes, and the sum of recorded
@@ -90,7 +99,7 @@ Reddit coverage, company mapping, costs, liquidity, corporate actions, and
 survivorship can all change the interpretation. Fix the rule before observing
 the Indian test set and document that decision separately.
 
-Reports made before the period-ledger digest, delayed-attention setting, or
-momentum policy was added need to be rerun before comparison. Generated
-reports are excluded from Git.
+Reports made before the period-ledger digest, signal source timestamps,
+delayed-attention setting, or momentum policy was added need to be rerun
+before comparison. Generated reports are excluded from Git.
 

@@ -54,6 +54,13 @@ start, a stale or absent signal moves the strategy to cash at the next
 executable close. The train/test split is based on the execution session date,
 not the source's observed date or its UTC calendar date.
 
+The ordinary `periods.csv` separately records the observed and available
+timestamps of the signal actually used on each return period. Empty signal
+timestamps distinguish a missing signal from a real score of zero; both have
+`score=0` in the numeric column, but only the real zero can pass a zero
+threshold. The report writer checks that the used source was available by the
+decision close and that a missing signal holds cash.
+
 Coverage is a diagnostic, not a pass/fail threshold. A test result with sparse
 or uneven coverage can be misleading even when the timing and arithmetic are
 correct. Review capture gaps, mapping, and source representativeness before
