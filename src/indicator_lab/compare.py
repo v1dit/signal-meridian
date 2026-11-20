@@ -7,12 +7,13 @@ from html import escape
 from math import isclose, isfinite
 from pathlib import Path
 
+from .baselines import MOMENTUM_POLICY
 from .coverage import STATUSES
 from .io import parse_timestamp
 from .metrics import series_metrics
 from .provenance import sha256_file
 
-MATCHED_SETTINGS = ("source", "metric", "signal_policy", "history", "max_age_days", "momentum_lookback", "control_lag_sessions", "threshold",
+MATCHED_SETTINGS = ("source", "metric", "signal_policy", "momentum_policy", "history", "max_age_days", "momentum_lookback", "control_lag_sessions", "threshold",
                     "cost_bps", "test_start", "execution")
 REQUIRED_PERIOD_COLUMNS = {"symbol", "split", "decision_at", "executed_at",
                            "session_date", "period_end_session_date",
@@ -20,6 +21,10 @@ REQUIRED_PERIOD_COLUMNS = {"symbol", "split", "decision_at", "executed_at",
 REQUIRED_CONTROL_COLUMNS = {"control_source_decision_at", "control_source_available_at",
                             "control_score", "control_position", "control_trading_cost",
                             "control_net_return"}
+REQUIRED_MOMENTUM_COLUMNS = {"momentum_reference_close_at", "momentum_reference_close",
+                             "momentum_decision_close", "momentum_available_at",
+                             "momentum_score", "momentum_position", "momentum_trading_cost",
+                             "momentum_net_return"}
 REQUIRED_COVERAGE_COLUMNS = {"decision_at", "executed_at", "session_date",
                              "split", "status", "available_observations",
                              "latest_observed_at", "latest_available_at"}
@@ -109,19 +114,43 @@ def _load_report(directory: str | Path) -> dict:
                 or not isfinite(summary["config"]["cost_bps"])
                 or summary["config"]["cost_bps"] < 0):
             raise ValueError(f"{summary_path}: invalid delayed-control metadata")
+    momentum_metadata = summary.get("momentum")
+    momentum_lookback = summary["config"]["momentum_lookback"]
+    if (momentum_metadata is None) != (momentum_lookback is None):
+        raise ValueError(f"{summary_path}: momentum metadata and lookback must appear together")
+    if momentum_metadata is not None:
+        if (not isinstance(momentum_metadata, dict) or type(momentum_lookback) is not int
+                or momentum_lookback < 1
+                or summary["config"]["momentum_policy"] != MOMENTUM_POLICY
+                or momentum_metadata.get("policy") != MOMENTUM_POLICY
+                or momentum_metadata.get("lookback_sessions") != momentum_lookback
+                or not isinstance(momentum_metadata.get("definition"), str)
+                or not momentum_metadata["definition"]
+                or type(momentum_metadata.get("source_signal_periods")) is not int
+                or momentum_metadata["source_signal_periods"] < 0
+                or type(summary["config"].get("cost_bps")) not in (int, float)
+                or not isfinite(summary["config"]["cost_bps"])
+                or summary["config"]["cost_bps"] < 0):
+            raise ValueError(f"{summary_path}: invalid momentum metadata")
     expected_hash = summary.get("periods_sha256")
     if not isinstance(expected_hash, str) or sha256_file(periods_path) != expected_hash:
         raise ValueError(f"{directory}: period ledger hash mismatch; rerun the source report")
     rows = []
     previous_control_position = 0
     control_source_count = 0
+    previous_momentum_position = 0
+    momentum_source_count = 0
     with periods_path.open(newline="", encoding="utf-8") as handle:
         reader = csv.DictReader(handle)
         if reader.fieldnames is None or not REQUIRED_PERIOD_COLUMNS.issubset(reader.fieldnames):
             raise ValueError(f"{periods_path}: missing period columns")
         if control_metadata is not None and not REQUIRED_CONTROL_COLUMNS.issubset(reader.fieldnames):
             raise ValueError(f"{periods_path}: missing delayed-control columns")
-        required = REQUIRED_PERIOD_COLUMNS | (REQUIRED_CONTROL_COLUMNS if control_metadata else set())
+        if momentum_metadata is not None and not REQUIRED_MOMENTUM_COLUMNS.issubset(reader.fieldnames):
+            raise ValueError(f"{periods_path}: missing momentum columns")
+        required = (REQUIRED_PERIOD_COLUMNS
+                    | (REQUIRED_CONTROL_COLUMNS if control_metadata else set())
+                    | (REQUIRED_MOMENTUM_COLUMNS if momentum_metadata else set()))
         for line, row in enumerate(reader, start=2):
             try:
                 if None in row or any(row.get(key) is None for key in required):
@@ -143,6 +172,49 @@ def _load_report(directory: str | Path) -> dict:
                     raise ValueError("period symbol does not match report config")
                 if rows and decision <= rows[-1]["decision"]:
                     raise ValueError("period decisions are not strictly ordered")
+                if rows and decision != rows[-1]["execution"]:
+                    raise ValueError("period decisions do not follow prior executions")
+                momentum_net = None
+                if momentum_metadata is not None:
+                    reference_at = row["momentum_reference_close_at"]
+                    reference_close_text = row["momentum_reference_close"]
+                    decision_close_text = row["momentum_decision_close"]
+                    available_at = row["momentum_available_at"]
+                    score_text = row["momentum_score"]
+                    if reference_at:
+                        reference_time = parse_timestamp(reference_at)
+                        expected_reference = (rows[len(rows) - momentum_lookback]["decision"]
+                                              if len(rows) >= momentum_lookback else None)
+                        if (reference_time >= decision or parse_timestamp(available_at) != decision
+                                or (expected_reference is not None and reference_time != expected_reference)
+                                or (expected_reference is None and rows
+                                    and reference_time >= rows[0]["decision"])):
+                            raise ValueError("momentum reference violates lookback or availability")
+                        reference_close = float(reference_close_text)
+                        decision_close = float(decision_close_text)
+                        score = float(score_text)
+                        if (not all(isfinite(value) for value in (reference_close, decision_close, score))
+                                or reference_close <= 0 or decision_close <= 0
+                                or not isclose(score, decision_close / reference_close - 1,
+                                               rel_tol=1e-10, abs_tol=1e-12)):
+                            raise ValueError("momentum score does not match source closes")
+                        momentum_source_count += 1
+                    elif (reference_close_text or decision_close_text or available_at or score_text
+                          or len(rows) >= momentum_lookback):
+                        raise ValueError("momentum source is missing or incomplete")
+                    position = int(row["momentum_position"])
+                    expected_position = int(score >= 0) if reference_at else 0
+                    if position not in (0, 1) or position != expected_position:
+                        raise ValueError("momentum position does not match source score")
+                    cost = float(row["momentum_trading_cost"])
+                    momentum_net = float(row["momentum_net_return"])
+                    expected_cost = abs(position - previous_momentum_position) * summary["config"]["cost_bps"] / 10_000.0
+                    if (not isfinite(cost) or not isfinite(momentum_net)
+                            or not isclose(cost, expected_cost, rel_tol=1e-10, abs_tol=1e-12)
+                            or not isclose(momentum_net, position * benchmark - cost,
+                                           rel_tol=1e-10, abs_tol=1e-12)):
+                        raise ValueError("momentum cost or return does not match period ledger")
+                    previous_momentum_position = position
                 control_net = None
                 if control_metadata is not None:
                     source_at = row["control_source_decision_at"]
@@ -182,11 +254,14 @@ def _load_report(directory: str | Path) -> dict:
             rows.append({"start": start, "end": end, "decision": decision,
                          "execution": execution, "net": net,
                          "benchmark": benchmark, "control_net": control_net,
+                         "momentum_net": momentum_net,
                          "split": row["split"]})
     if len(rows) != summary.get("periods"):
         raise ValueError(f"{directory}: period count does not match report summary")
     if control_metadata is not None and control_source_count != control_metadata["source_signal_periods"]:
         raise ValueError(f"{directory}: delayed-control source count does not match report summary")
+    if momentum_metadata is not None and momentum_source_count != momentum_metadata["source_signal_periods"]:
+        raise ValueError(f"{directory}: momentum source count does not match report summary")
     test_rows = [row for row in rows if row["split"] == "test"]
     if not test_rows:
         raise ValueError(f"{directory}: no out-of-sample periods")
@@ -196,7 +271,8 @@ def _load_report(directory: str | Path) -> dict:
     return {"config": summary["config"], "provenance": summary.get("provenance"),
             "test_rows": test_rows, "summary_sha256": sha256_file(summary_path),
             "periods_sha256": expected_hash, "coverage": coverage,
-            "coverage_sha256": coverage_hash, "control": control_metadata}
+            "coverage_sha256": coverage_hash, "control": control_metadata,
+            "momentum": momentum_metadata}
 
 
 def _pct(value: float | int | None) -> str:
@@ -208,6 +284,8 @@ def compare_reports(us_directory: str | Path, india_directory: str | Path,
     us, india = _load_report(us_directory), _load_report(india_directory)
     if (us["control"] is None) != (india["control"] is None):
         raise ValueError("source reports differ in delayed-control availability; rerun both reports")
+    if (us["momentum"] is None) != (india["momentum"] is None):
+        raise ValueError("source reports differ in momentum availability; rerun both reports")
     for setting in MATCHED_SETTINGS:
         if us["config"].get(setting) != india["config"].get(setting):
             raise ValueError(f"research settings differ: {setting}")
@@ -239,6 +317,8 @@ def compare_reports(us_directory: str | Path, india_directory: str | Path,
         benchmark = series_metrics([row["benchmark"] for row in selected])
         control = (series_metrics([row["control_net"] for row in selected])
                    if report["control"] is not None else None)
+        momentum = (series_metrics([row["momentum_net"] for row in selected])
+                    if report["momentum"] is not None else None)
         coverage = None
         if report["coverage"] is not None:
             counts = {status: sum(report["coverage"][row["execution"]]["status"] == status
@@ -253,10 +333,13 @@ def compare_reports(us_directory: str | Path, india_directory: str | Path,
             "last_period_end": selected[-1]["end"].isoformat(),
             "strategy": strategy,
             "benchmark": benchmark,
+            "momentum": momentum,
             "delayed_attention": control,
             "return_gap": strategy["total_return"] - benchmark["total_return"],
             "signal_control_gap": (strategy["total_return"] - control["total_return"]
                                    if control is not None else None),
+            "signal_momentum_gap": (strategy["total_return"] - momentum["total_return"]
+                                    if momentum is not None else None),
             "coverage": coverage,
             "source_summary_sha256": report["summary_sha256"],
             "source_periods_sha256": report["periods_sha256"],
@@ -271,6 +354,8 @@ def compare_reports(us_directory: str | Path, india_directory: str | Path,
         "coverage_definition": "source status on selected complete test return intervals; excludes earlier warm-up decisions",
         "control_definition": ("fixed earlier-decision attention score on the selected complete test return intervals, with continuous position-change costs"
                                if us["control"] is not None else None),
+        "momentum_definition": ("past-only price momentum, starting in cash at the first source-report period and evaluated on the selected complete test return intervals"
+                                if us["momentum"] is not None else None),
         "interpretation": "Local-currency returns on each exchange's own sessions; no FX conversion or matched-day claim",
     }
     output_directory = Path(output_directory)
@@ -302,10 +387,20 @@ def compare_reports(us_directory: str | Path, india_directory: str | Path,
                 '<div class="detail"><span>Signal − delayed check</span><b>'
                 f"{_pct(item['signal_control_gap'])}</b></div>"
             )
+        if item["momentum"] is None:
+            momentum_detail = '<div class="detail"><span>Price momentum</span><b>Not recorded</b></div>'
+        else:
+            momentum_detail = (
+                '<div class="return"><span>Price momentum</span><strong>'
+                f"{_pct(item['momentum']['total_return'])}</strong></div>"
+                '<div class="detail"><span>Signal − momentum</span><b>'
+                f"{_pct(item['signal_momentum_gap'])}</b></div>"
+            )
         cards.append(f"""<article class="market {label}"><div class="eyebrow">{caption} / {escape(item['exchange'])}</div>
 <h2>{escape(item['symbol'])}</h2><p class="currency">{escape(item['currency'])} · {item['strategy']['periods']} local sessions</p>
 <div class="return"><span>Signal strategy</span><strong>{_pct(item['strategy']['total_return'])}</strong></div>
 <div class="return"><span>Local benchmark</span><strong>{_pct(item['benchmark']['total_return'])}</strong></div>
+{momentum_detail}
 {control_detail}
 <div class="gap"><span>Return gap</span><b>{_pct(item['return_gap'])}</b></div>
 <div class="detail"><span>Strategy drawdown</span><b>{_pct(item['strategy']['max_drawdown'])}</b></div>
@@ -322,6 +417,14 @@ def compare_reports(us_directory: str | Path, india_directory: str | Path,
         "not a formal null test or significance claim."
         if us["control"] is not None else
         "Neither source report recorded a delayed-attention control."
+    )
+    momentum_note = (
+        f"Price momentum compares each decision close with the close {us['config']['momentum_lookback']} "
+        "exchange sessions earlier. It starts in cash at the first source-report period, then "
+        "uses the same execution windows and position-change costs. The source-report ledger "
+        "records both price inputs and the resulting score for audit."
+        if us["momentum"] is not None else
+        "Neither source report recorded a price-momentum ledger."
     )
     html_path.write_text(f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Indicator Lab · Market comparison</title><style>
@@ -346,6 +449,7 @@ h1 {{font-size:clamp(54px,8vw,102px);line-height:.89;letter-spacing:-.07em;font-
 <section class="intro"><div><div class="eyebrow">Out-of-sample / cross-market review</div><h1>One rule.<br>Two markets.</h1></div>
 <p>Shared window: {start} to {end}. The signal definition and costs match; each market uses its own exchange sessions and local-currency benchmark.</p></section>
 <section class="markets">{''.join(cards)}</section>
+<p class="control-note">{momentum_note}</p>
 <p class="control-note">{control_note}</p>
 <section class="notes"><div><div class="eyebrow">01 / What is comparable</div><h2>A fixed research rule.</h2><p>Source, metric, signal policy, history, stale-data limit, threshold, cost, and test start match across the two reports. Returns are recomputed from complete test intervals inside the shared date window.</p></div>
 <div><div class="eyebrow">02 / What remains open</div><h2>Different market clocks.</h2><p>Session counts can differ. Returns remain in USD and INR, without FX conversion or same-day pairing. Shown source coverage uses the selected return intervals only; representativeness, company mapping, adjusted prices, and survivorship require separate review. Matching settings alone do not prove transferability.</p></div></section>

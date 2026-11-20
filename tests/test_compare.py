@@ -73,6 +73,32 @@ def control_for(rows: list[BacktestRow]) -> list[dict]:
                                      threshold=1.0, cost_bps=10)
 
 
+def momentum_for(rows: list[BacktestRow]) -> list[dict]:
+    closes = [100.0, 110.0, 105.0]
+    ledger = []
+    previous_position = 0
+    for index, row in enumerate(rows):
+        score = closes[index] / closes[index - 1] - 1 if index else None
+        position = int(score >= 0) if score is not None else 0
+        cost = abs(position - previous_position) * 0.001
+        ledger.append({
+            "decision_at": row.decision_at.isoformat(),
+            "executed_at": row.executed_at.isoformat(),
+            "period_end": row.period_end.isoformat(),
+            "split": row.split,
+            "reference_close_at": rows[index - 1].decision_at.isoformat() if index else "",
+            "reference_close": closes[index - 1] if index else "",
+            "decision_close": closes[index] if index else "",
+            "available_at": row.decision_at.isoformat() if index else "",
+            "score": score if score is not None else "",
+            "position": position,
+            "trading_cost": cost,
+            "net_return": position * row.benchmark_return - cost,
+        })
+        previous_position = position
+    return ledger
+
+
 class CompareTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -82,13 +108,16 @@ class CompareTests(unittest.TestCase):
         self.write_sources()
 
     def write_sources(self, *, india_history=2, india_currency="INR", include_coverage=False,
-                      include_control=False, india_control=True):
+                      include_control=False, india_control=True,
+                      include_momentum=False, india_momentum=True):
         us_rows = make_rows("ABC", 5, [0.1, -0.02, 0.03])
         india_rows = make_rows("XYZ", 6, [0.02, 0.04, -0.01])
         write_report(us_rows, self.us,
                      source="trends", metric="search_interest", test_start=date(2026, 1, 5),
                      threshold=1.0, history=2, max_age_days=7, cost_bps=10,
                      provenance=provenance("USD", "XNYS"),
+                     momentum_rows=momentum_for(us_rows) if include_momentum else None,
+                     momentum_lookback=1 if include_momentum else None,
                      control_rows=control_for(us_rows) if include_control else None,
                      control_lag_sessions=1 if include_control else None,
                      coverage=coverage_for(us_rows, ["stale", "usable", "stale"])
@@ -97,6 +126,8 @@ class CompareTests(unittest.TestCase):
                      source="trends", metric="search_interest", test_start=date(2026, 1, 5),
                      threshold=1.0, history=india_history, max_age_days=7, cost_bps=10,
                      provenance=provenance(india_currency, "XNSE"),
+                     momentum_rows=momentum_for(india_rows) if include_momentum and india_momentum else None,
+                     momentum_lookback=1 if include_momentum and india_momentum else None,
                      control_rows=control_for(india_rows) if include_control and india_control else None,
                      control_lag_sessions=1 if include_control and india_control else None,
                      coverage=coverage_for(india_rows, ["usable", "usable", "stale"])
@@ -165,6 +196,59 @@ class CompareTests(unittest.TestCase):
         self.assertAlmostEqual(us["signal_control_gap"],
                                us["strategy"]["total_return"] - us["delayed_attention"]["total_return"])
         self.assertIn("temporal diagnostic", html_path.read_text())
+
+    def test_compares_price_momentum_on_shared_test_periods(self):
+        self.write_sources(include_momentum=True)
+        json_path, html_path = compare_reports(self.us, self.india, self.output)
+        result = json.loads(json_path.read_text())
+        us, india = result["markets"]["us"], result["markets"]["india"]
+        self.assertEqual(result["settings"]["momentum_policy"], "aligned_cash_start_v1")
+        self.assertEqual(us["momentum"]["periods"], us["strategy"]["periods"])
+        self.assertEqual(india["momentum"]["periods"], india["strategy"]["periods"])
+        self.assertAlmostEqual(us["momentum"]["total_return"],
+                               (1 - 0.01 - 0.001) * (1 - 0.001) - 1)
+        self.assertAlmostEqual(india["momentum"]["total_return"], 0.019)
+        self.assertAlmostEqual(us["signal_momentum_gap"],
+                               us["strategy"]["total_return"] - us["momentum"]["total_return"])
+        self.assertIn("starts in cash", html_path.read_text())
+
+    def test_compares_full_ordinary_report_with_all_diagnostics(self):
+        self.write_sources(include_coverage=True, include_control=True,
+                           include_momentum=True)
+        json_path, _ = compare_reports(self.us, self.india, self.output)
+        result = json.loads(json_path.read_text())
+        for market in result["markets"].values():
+            self.assertIsNotNone(market["coverage"])
+            self.assertIsNotNone(market["delayed_attention"])
+            self.assertIsNotNone(market["momentum"])
+            self.assertEqual(market["momentum"]["periods"], market["strategy"]["periods"])
+
+    def test_rejects_unmatched_or_rehashed_invalid_momentum(self):
+        self.write_sources(include_momentum=True, india_momentum=False)
+        with self.assertRaisesRegex(ValueError, "momentum availability"):
+            compare_reports(self.us, self.india, self.output)
+        for field, value, error in (
+            ("momentum_reference_close_at", "2026-01-09T21:00:00+00:00", "lookback or availability"),
+            ("momentum_score", "0.8", "score does not match"),
+            ("momentum_net_return", "0.8", "cost or return"),
+        ):
+            with self.subTest(field=field):
+                self.write_sources(include_momentum=True)
+                path = self.us / "periods.csv"
+                with path.open(newline="", encoding="utf-8") as handle:
+                    reader = csv.DictReader(handle)
+                    fields, ledger = reader.fieldnames, list(reader)
+                ledger[1][field] = value
+                with path.open("w", newline="", encoding="utf-8") as handle:
+                    writer = csv.DictWriter(handle, fieldnames=fields)
+                    writer.writeheader()
+                    writer.writerows(ledger)
+                summary_path = self.us / "summary.json"
+                summary = json.loads(summary_path.read_text())
+                summary["periods_sha256"] = sha256_file(path)
+                summary_path.write_text(json.dumps(summary))
+                with self.assertRaisesRegex(ValueError, error):
+                    compare_reports(self.us, self.india, self.output)
 
     def test_rejects_unmatched_or_rehashed_invalid_delayed_control(self):
         self.write_sources(include_control=True, india_control=False)
