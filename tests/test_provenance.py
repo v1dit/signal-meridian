@@ -192,6 +192,7 @@ class ProvenanceTests(unittest.TestCase):
         self.assertEqual(spec["inputs"]["observations_sha256"], sha256_file(self.observations))
         self.assertEqual(spec["settings"]["test_start"], "2026-01-10")
         self.assertEqual(spec["settings"]["signal_policy"], "observed_period_asof_v2")
+        self.assertEqual(spec["settings"]["momentum_policy"], "aligned_cash_start_v1")
         self.assertEqual(spec["settings"]["control_lag_sessions"], 5)
         self.assertIsNotNone(parse_timestamp(spec["created_at"]).tzinfo)
         with contextlib.redirect_stderr(io.StringIO()):

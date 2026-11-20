@@ -5,6 +5,7 @@ from datetime import date, datetime, timezone
 from math import isfinite
 from pathlib import Path
 
+from .baselines import MOMENTUM_POLICY
 from .io import parse_timestamp
 from .provenance import load_manifest, sha256_file
 from .sensitivity import validated_grid
@@ -22,7 +23,7 @@ def run_settings(*, symbol: str, source: str, metric: str, history: int,
         raise ValueError("invalid history, freshness limit, momentum lookback, or control lag")
     if not isfinite(threshold) or not isfinite(cost_bps) or cost_bps < 0:
         raise ValueError("threshold and cost must be finite; cost must be nonnegative")
-    return {"signal_policy": SIGNAL_POLICY,
+    return {"signal_policy": SIGNAL_POLICY, "momentum_policy": MOMENTUM_POLICY,
             "symbol": symbol.upper(), "source": source.lower(),
             "metric": metric.lower(), "history": history,
             "max_age_days": max_age_days, "threshold": threshold,

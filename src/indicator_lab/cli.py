@@ -5,7 +5,7 @@ from datetime import date
 from pathlib import Path
 
 from .backtest import run_backtest
-from .baselines import aligned_momentum_returns
+from .baselines import aligned_momentum_ledger
 from .calendar import load_calendar, validate_market_calendar
 from .compare import compare_reports
 from .controls import delayed_attention_control
@@ -452,7 +452,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         if not any(row.split == "train" for row in rows) or not any(row.split == "test" for row in rows):
             raise ValueError("test-start must leave at least one train and one test period")
-        momentum_returns = aligned_momentum_returns(
+        momentum_rows = aligned_momentum_ledger(
             bars, rows, symbol=args.symbol, lookback=args.momentum_lookback,
             cost_bps=args.cost_bps, session_dates=session_dates,
         )
@@ -466,7 +466,7 @@ def main(argv: list[str] | None = None) -> int:
             history=args.history, max_age_days=args.max_age_days, cost_bps=args.cost_bps,
             synthetic=args.command == "demo",
             provenance=provenance,
-            momentum_returns=momentum_returns,
+            momentum_rows=momentum_rows,
             momentum_lookback=args.momentum_lookback,
             control_rows=control_rows,
             control_lag_sessions=args.control_lag_sessions,

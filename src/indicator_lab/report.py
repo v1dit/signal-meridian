@@ -5,8 +5,10 @@ import json
 from dataclasses import asdict
 from datetime import date
 from html import escape
+from math import isfinite
 from pathlib import Path
 
+from .baselines import MOMENTUM_FIELDS, MOMENTUM_POLICY
 from .coverage import write_coverage_csv
 from .io import parse_timestamp
 from .metrics import equity_curve, series_metrics, summarize
@@ -39,7 +41,7 @@ def write_report(
     cost_bps: float,
     synthetic: bool = False,
     provenance: dict | None = None,
-    momentum_returns: list[float] | None = None,
+    momentum_rows: list[dict] | None = None,
     momentum_lookback: int | None = None,
     control_rows: list[dict] | None = None,
     control_lag_sessions: int | None = None,
@@ -52,8 +54,26 @@ def write_report(
         raise ValueError("imported-data reports require a provenance manifest")
     if synthetic and experiment_spec is not None:
         raise ValueError("synthetic reports cannot attach an imported-data experiment spec")
-    if momentum_returns is not None and (len(momentum_returns) != len(rows) or momentum_lookback is None):
-        raise ValueError("momentum returns must align with all report periods and name a lookback")
+    if (momentum_rows is None) != (momentum_lookback is None):
+        raise ValueError("momentum rows and lookback must be supplied together")
+    if momentum_rows is not None:
+        if len(momentum_rows) != len(rows) or momentum_lookback < 1:
+            raise ValueError("momentum must align with all periods and use a positive lookback")
+        if any(momentum["decision_at"] != row.decision_at.isoformat()
+               or momentum["executed_at"] != row.executed_at.isoformat()
+               or momentum["period_end"] != row.period_end.isoformat()
+               or momentum["split"] != row.split
+               for row, momentum in zip(rows, momentum_rows)):
+            raise ValueError("momentum does not align with report periods")
+        for row, momentum in zip(rows, momentum_rows):
+            reference_at, available_at = momentum["reference_close_at"], momentum["available_at"]
+            if bool(reference_at) != bool(available_at):
+                raise ValueError("momentum source timestamps must both be present or absent")
+            if reference_at and (parse_timestamp(reference_at) >= row.decision_at
+                                 or parse_timestamp(available_at) > row.decision_at):
+                raise ValueError("momentum uses information after its decision")
+            if not isfinite(momentum["net_return"]):
+                raise ValueError("momentum return must be finite")
     if (control_rows is None) != (control_lag_sessions is None):
         raise ValueError("delayed control rows and lag must be supplied together")
     if control_rows is not None:
@@ -87,9 +107,9 @@ def write_report(
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     summary = summarize(rows)
-    if momentum_returns is not None:
+    if momentum_rows is not None:
         for split in ("all", "train", "test"):
-            selected = [value for row, value in zip(rows, momentum_returns)
+            selected = [momentum["net_return"] for row, momentum in zip(rows, momentum_rows)
                         if split == "all" or row.split == split]
             summary[split]["momentum"] = series_metrics(selected)
     if control_rows is not None:
@@ -102,6 +122,7 @@ def write_report(
               "test_start": test_start.isoformat(), "threshold": threshold,
               "history": history, "max_age_days": max_age_days,
               "momentum_lookback": momentum_lookback,
+              "momentum_policy": MOMENTUM_POLICY,
               "control_lag_sessions": control_lag_sessions,
               "cost_bps": cost_bps, "synthetic": synthetic,
               "execution": "decision at close i; fill at close i+1; earn close i+1 to close i+2"}
@@ -111,12 +132,17 @@ def write_report(
     coverage_path = directory / "coverage.csv" if coverage is not None else None
     with csv_path.open("w", newline="", encoding="utf-8") as handle:
         fields = list(asdict(rows[0]))
+        if momentum_rows is not None:
+            fields += [f"momentum_{field}" for field in MOMENTUM_FIELDS]
         if control_rows is not None:
             fields += [f"control_{field}" for field in CONTROL_FIELDS]
         writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader()
         for index, row in enumerate(rows):
             ledger = asdict(row)
+            if momentum_rows is not None:
+                ledger.update({f"momentum_{field}": momentum_rows[index][field]
+                               for field in MOMENTUM_FIELDS})
             if control_rows is not None:
                 ledger.update({f"control_{field}": control_rows[index][field]
                                for field in CONTROL_FIELDS})
@@ -125,6 +151,11 @@ def write_report(
                "metrics": summary, "periods": len(rows),
                "periods_sha256": sha256_file(csv_path),
                "experiment_spec": experiment_spec,
+               "momentum": ({"definition": "past-only price momentum on aligned return windows, starting in cash with position-change costs",
+                             "policy": MOMENTUM_POLICY, "lookback_sessions": momentum_lookback,
+                             "source_signal_periods": sum(bool(item["reference_close_at"])
+                                                          for item in momentum_rows)}
+                            if momentum_rows is not None else None),
                "control": ({"definition": "trade the attention score from fixed earlier executable decisions; same next-close return windows and position-change costs",
                             "lag_sessions": control_lag_sessions,
                             "source_signal_periods": sum(bool(item["source_decision_at"])
@@ -268,7 +299,7 @@ table {{ border-collapse:collapse;width:100%;font:13px ui-monospace,SFMono-Regul
 <li><span>03</span>Enter at the next market close when the score reaches {threshold:.2f}; otherwise hold cash.</li>
 <li><span>04</span>Deduct {cost_bps:.0f} basis points for each position change and compare identical return windows.</li></ol></div>
 <aside class="notes"><div class="label">Interpretation</div><h2>Read the test first.</h2><p>Training results help diagnose the method. They do not establish predictive power. A useful result can be negative if the signal fails under realistic timing and costs.</p><p>{provenance_note}</p></aside></section>
-<section class="rule" style="margin-top:55px"><div class="section-head"><h2>Performance ledger</h2><div class="eyebrow">252 sessions / year for annualized statistics</div></div><div class="table-scroll"><table><thead><tr><th>Split</th><th>Series</th><th>Periods</th><th>Total return</th><th>Volatility</th><th>Sharpe</th><th>Max drawdown</th></tr></thead><tbody>{''.join(table_rows)}</tbody></table></div>{f'<p class="eyebrow">Price momentum: long when the latest close is at least the close {momentum_lookback} sessions ago, with the same execution lag and costs.</p>' if momentum_returns is not None else ''}{f'<p class="coverage-note">Delayed attention control: trade a score from {control_lag_sessions} earlier executable decisions, using the same return intervals and costs. It starts in cash and remains cash when that earlier score is missing. This temporal check may still carry a persistent signal and is not a formal null test. Inspect the control columns in periods.csv for source decision and availability times.</p>' if control_rows is not None else ''}</section>
+<section class="rule" style="margin-top:55px"><div class="section-head"><h2>Performance ledger</h2><div class="eyebrow">252 sessions / year for annualized statistics</div></div><div class="table-scroll"><table><thead><tr><th>Split</th><th>Series</th><th>Periods</th><th>Total return</th><th>Volatility</th><th>Sharpe</th><th>Max drawdown</th></tr></thead><tbody>{''.join(table_rows)}</tbody></table></div>{f'<p class="eyebrow">Price momentum: long when the latest close is at least the close {momentum_lookback} sessions ago, with the same execution lag and costs. It starts in cash on the first report period; period price inputs and returns are in periods.csv.</p>' if momentum_rows is not None else ''}{f'<p class="coverage-note">Delayed attention control: trade a score from {control_lag_sessions} earlier executable decisions, using the same return intervals and costs. It starts in cash and remains cash when that earlier score is missing. This temporal check may still carry a persistent signal and is not a formal null test. Inspect the control columns in periods.csv for source decision and availability times.</p>' if control_rows is not None else ''}</section>
 <section class="rule" style="margin-top:55px"><div class="section-head"><h2>Recent periods</h2><div class="eyebrow">Last 12 executable intervals</div></div><div class="table-scroll"><table><thead><tr><th>Executed</th><th>Split</th><th>Position</th><th>Score</th><th>Net return</th><th>Benchmark</th></tr></thead><tbody>{recent_rows}</tbody></table></div></section>
 <footer><span>Indicator Lab · reproducible local report</span><span>Summary JSON and full period CSV accompany this page.</span></footer></div></body></html>""", encoding="utf-8")
     return ((json_path, csv_path, html_path, coverage_path) if coverage_path is not None

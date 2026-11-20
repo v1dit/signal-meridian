@@ -146,6 +146,9 @@ class EndToEndTests(unittest.TestCase):
                 periods = list(csv.DictReader(handle))
             self.assertIn("control_source_available_at", periods[0])
             self.assertIn("control_net_return", periods[0])
+            self.assertIn("momentum_reference_close_at", periods[0])
+            self.assertIn("momentum_net_return", periods[0])
+            self.assertEqual(summary["momentum"]["policy"], "aligned_cash_start_v1")
 
 
 if __name__ == "__main__":
