@@ -1,6 +1,6 @@
 """Performance summaries on explicitly selected backtest periods."""
 
-from math import sqrt
+from math import isfinite, sqrt
 from statistics import mean, pstdev
 
 from .models import BacktestRow
@@ -41,6 +41,36 @@ def summarize(rows: list[BacktestRow]) -> dict[str, dict[str, dict[str, float | 
             ("test", [row for row in rows if row.split == "test"]),
         )
     }
+
+
+def position_activity(periods: list[tuple[str, int, float]]) -> dict[str, dict]:
+    """Summarize exposure and recorded costs without resetting at the test split."""
+    result = {
+        split: {"periods": 0, "long_periods": 0, "entries": 0, "exits": 0,
+                "position_changes": 0, "charged_cost_bps": 0.0}
+        for split in ("all", "train", "test")
+    }
+    previous_position = 0
+    for split, position, cost in periods:
+        if split not in ("train", "test") or type(position) is not int or position not in (0, 1):
+            raise ValueError("activity requires train/test splits and binary positions")
+        if not isfinite(cost) or cost < 0:
+            raise ValueError("activity costs must be finite and nonnegative")
+        entry = int(previous_position == 0 and position == 1)
+        exit_ = int(previous_position == 1 and position == 0)
+        for key in ("all", split):
+            item = result[key]
+            item["periods"] += 1
+            item["long_periods"] += position
+            item["entries"] += entry
+            item["exits"] += exit_
+            item["position_changes"] += entry + exit_
+            item["charged_cost_bps"] += cost * 10_000.0
+        previous_position = position
+    for item in result.values():
+        item["exposure_share"] = (item["long_periods"] / item["periods"]
+                                  if item["periods"] else None)
+    return result
 
 
 def equity_curve(rows: list[BacktestRow], field: str) -> list[float]:

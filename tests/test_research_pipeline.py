@@ -149,6 +149,18 @@ class EndToEndTests(unittest.TestCase):
             self.assertIn("momentum_reference_close_at", periods[0])
             self.assertIn("momentum_net_return", periods[0])
             self.assertEqual(summary["momentum"]["policy"], "aligned_cash_start_v1")
+            self.assertIn("Position activity", (output / "index.html").read_text())
+            for name in ("strategy", "momentum", "delayed_attention"):
+                self.assertEqual(summary["activity"]["test"][name]["periods"],
+                                 summary["metrics"]["test"][name]["periods"])
+                self.assertEqual(summary["activity"]["test"][name]["position_changes"],
+                                 summary["activity"]["test"][name]["entries"]
+                                 + summary["activity"]["test"][name]["exits"])
+            self.assertAlmostEqual(
+                summary["activity"]["test"]["strategy"]["charged_cost_bps"],
+                sum(float(row["trading_cost"]) * 10_000 for row in periods
+                    if row["split"] == "test"),
+            )
 
 
 if __name__ == "__main__":
