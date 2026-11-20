@@ -57,3 +57,21 @@ test set. A lagged score can still predict returns when attention persists, so
 this is a temporal diagnostic, not a formal null experiment, p-value, or proof
 of causal predictive power.
 
+## Position activity
+
+Ordinary reports also show position activity for the attention strategy,
+price momentum, and delayed attention on the same executable return periods.
+For each train and test split, `summary.json` and the dashboard record long
+periods, the fraction of periods held long, entries, exits, total position
+changes, and the sum of charged trading costs in basis points. The `all`
+summary is available in JSON. A change is counted on the execution period;
+the position carries from train into test, so an exit on the first test period
+is charged and counted there. All three rules start in cash on the first
+report period.
+
+Charged cost is a sum of the per-period fractions in `periods.csv` multiplied
+by 10,000. It is not the difference between compounded gross and net returns.
+Buy and hold is always long and has no trading-cost deduction in this report.
+Exposure and trade counts describe what each rule did; neither establishes
+predictive power.
+

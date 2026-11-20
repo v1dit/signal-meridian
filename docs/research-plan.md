@@ -17,6 +17,8 @@ Do Google Trends or Reddit attention signals predict stock returns on genuinely 
 - Compare a signal strategy with a buy-and-hold benchmark over the same executable return periods.
 - Prespecify a fixed delayed-attention temporal check and price-momentum
   baseline on those periods; neither establishes statistical significance.
+- Report how many periods each rule is long and how many transitions and
+  cost charges produce its net return, keeping position state across splits.
 - Keep raw provider exports outside Git. Record provenance and licensing in a manifest when importing real data.
 
 ## Phases

@@ -57,11 +57,14 @@
   hash-bound ordinary ledger, with a cash start at the first matched period.
   Cross-market comparison validates that trace and recomputes momentum on
   complete shared-window test intervals.
+- Train/test exposure, entry/exit, position-change, and charged-cost diagnostics
+  for the attention strategy and both baselines, preserving the position at
+  the split boundary and displaying the figures in the offline dashboard.
 
 ## Next valuable work
 
-1. Add exposure, position-change, and cost diagnostics by split so signal
-   returns can be read alongside how often each rule actually trades.
+1. Recompute position activity on each market's complete shared-window test
+   intervals so cross-market return comparisons include exposure and turnover.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are

@@ -76,7 +76,9 @@ Both produce an offline fold dashboard alongside JSON and CSV ledgers.
 
 Ordinary reports also include [price momentum and a delayed-attention temporal
 check](docs/baselines.md) on the same return windows and a buy-and-hold
-benchmark. The delayed check is diagnostic, not a formal null test.
+benchmark. The delayed check is diagnostic, not a formal null test. Reports
+also show each rule's long exposure, position changes, and charged costs by
+train and test split.
 
 Use the [sensitivity workflow](docs/sensitivity.md) to report a prespecified
 grid of signal history, threshold, and trading costs over matched train and
