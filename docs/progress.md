@@ -60,11 +60,14 @@
 - Train/test exposure, entry/exit, position-change, and charged-cost diagnostics
   for the attention strategy and both baselines, preserving the position at
   the split boundary and displaying the figures in the offline dashboard.
+- Cross-market position activity on complete shared-window test intervals,
+  with the opening position carried from the prior source-report period and
+  each exchange's own session count retained.
 
 ## Next valuable work
 
-1. Recompute position activity on each market's complete shared-window test
-   intervals so cross-market return comparisons include exposure and turnover.
+1. Validate the ordinary strategy's recorded position, transition cost, and
+   net return against its score and benchmark before cross-market comparison.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are

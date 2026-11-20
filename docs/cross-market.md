@@ -36,6 +36,16 @@ shared local-date window, then recomputes strategy, local benchmark, price
 momentum, and delayed-attention control metrics for each market. The output is
 `comparison.json` and an offline `index.html` dashboard.
 
+The comparison also recomputes position activity for the signal strategy and
+both baselines on those selected intervals. `comparison.json` and the dashboard
+show long exposure, entries, exits, position changes, and the sum of recorded
+cost charges in basis points. The first selected interval uses the position
+from the immediately preceding source-report period, even when that period
+falls before the shared window or in training. This keeps an already-open
+position from looking like a new entry. Cost charges are summed from selected
+periods and are not a compounded return difference. Activity denominators
+remain market-specific because exchange sessions can differ.
+
 For price momentum, comparison validates the complete hash-bound source
 ledger's price ratio, reference close timing, decision-time availability,
 position, transition cost, and net return. The position starts in cash on the
