@@ -118,6 +118,25 @@ def _load_coverage(directory: Path, metadata: object, periods: list[dict], *,
             rel_tol=1e-9, abs_tol=1e-9,
         ):
             raise ValueError(f"{directory}: coverage freshness age disagrees with source time")
+    ordered = list(rows.items())
+    for (previous_execution, previous), (_, current) in zip(ordered, ordered[1:]):
+        if (current["decision"] != previous_execution
+                or current["session"] <= previous["session"]):
+            raise ValueError(f"{directory}: coverage decisions are not chronological and continuous")
+        if current["count"] < previous["count"]:
+            raise ValueError(f"{directory}: available observation count decreased across decisions")
+        if (current["count"] == previous["count"]
+                and (current["observed"], current["available"])
+                != (previous["observed"], previous["available"])):
+            raise ValueError(f"{directory}: coverage source changed without a new observation")
+        if previous["observed"] is not None and current["observed"] < previous["observed"]:
+            raise ValueError(f"{directory}: newest measured period moved backward")
+        if (current["observed"] == previous["observed"]
+                and current["available"] != previous["available"]):
+            raise ValueError(f"{directory}: newest measured period changed availability time")
+        if (current["observed"] != previous["observed"]
+                and current["available"] <= previous["decision"]):
+            raise ValueError(f"{directory}: newer measured period was already available earlier")
     summary = metadata.get("summary")
     if not isinstance(summary, dict):
         raise ValueError(f"{directory}: missing coverage summary")

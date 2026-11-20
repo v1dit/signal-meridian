@@ -472,9 +472,9 @@ class CompareTests(unittest.TestCase):
             reader = csv.DictReader(handle)
             fields, ledger = reader.fieldnames, list(reader)
         extra = dict(ledger[0])
-        extra.update({"decision_at": "2026-01-02T21:00:00+00:00",
-                      "executed_at": "2026-01-03T21:00:00+00:00",
-                      "session_date": "2026-01-03", "split": "train",
+        extra.update({"decision_at": "2026-01-03T21:00:00+00:00",
+                      "executed_at": "2026-01-04T21:00:00+00:00",
+                      "session_date": "2026-01-04", "split": "train",
                       "status": "no_observation", "available_observations": "0",
                       "latest_observed_at": "", "latest_available_at": "",
                       "age_days": ""})
@@ -522,6 +522,54 @@ class CompareTests(unittest.TestCase):
         summary["config"]["max_age_days"] = 8
         summary_path.write_text(json.dumps(summary))
         with self.assertRaisesRegex(ValueError, "history or freshness"):
+            compare_reports(self.us, self.india, self.output)
+
+    def test_rejects_rehashed_coverage_count_or_source_regression(self):
+        for updates, error in (
+            ({1: {"available_observations": "4"}}, "count decreased"),
+            ({2: {"latest_available_at": "2026-01-03T21:00:00+00:00"}},
+             "source changed without a new observation"),
+            ({2: {"available_observations": "4",
+                  "latest_observed_at": "2025-12-28T21:00:00+00:00",
+                  "age_days": "9"}}, "moved backward"),
+            ({2: {"available_observations": "4",
+                  "latest_observed_at": "2025-12-29T22:00:00+00:00",
+                  "age_days": "7.958333333333333"}}, "already available earlier"),
+        ):
+            with self.subTest(updates=updates):
+                self.write_sources(include_coverage=True)
+                path = self.us / "coverage.csv"
+                with path.open(newline="", encoding="utf-8") as handle:
+                    reader = csv.DictReader(handle)
+                    fields, ledger = reader.fieldnames, list(reader)
+                for index, fields_to_change in updates.items():
+                    ledger[index].update(fields_to_change)
+                with path.open("w", newline="", encoding="utf-8") as handle:
+                    writer = csv.DictWriter(handle, fieldnames=fields)
+                    writer.writeheader()
+                    writer.writerows(ledger)
+                summary_path = self.us / "summary.json"
+                summary = json.loads(summary_path.read_text())
+                summary["coverage"]["ledger_sha256"] = sha256_file(path)
+                summary_path.write_text(json.dumps(summary))
+                with self.assertRaisesRegex(ValueError, error):
+                    compare_reports(self.us, self.india, self.output)
+
+    def test_rejects_reordered_coverage_decisions_with_updated_digest(self):
+        self.write_sources(include_coverage=True)
+        path = self.us / "coverage.csv"
+        with path.open(newline="", encoding="utf-8") as handle:
+            reader = csv.DictReader(handle)
+            fields, ledger = reader.fieldnames, list(reader)
+        with path.open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=fields)
+            writer.writeheader()
+            writer.writerows([ledger[1], ledger[0], ledger[2]])
+        summary_path = self.us / "summary.json"
+        summary = json.loads(summary_path.read_text())
+        summary["coverage"]["ledger_sha256"] = sha256_file(path)
+        summary_path.write_text(json.dumps(summary))
+        with self.assertRaisesRegex(ValueError, "not chronological and continuous"):
             compare_reports(self.us, self.india, self.output)
 
 

@@ -76,11 +76,14 @@
 - Cross-market comparison recomputes coverage status and measured-period age
   from observation counts, source timestamps, and the configured history and
   freshness limit before presenting results.
+- Cross-market comparison verifies that coverage decisions follow consecutive
+  fill closes and that available-observation counts and newest measured
+  periods advance consistently across the complete ledger.
 
 ## Next valuable work
 
-1. Check chronological continuity and nondecreasing available-observation
-   counts across the complete source-coverage ledger before comparison.
+1. Verify that a source report starts at its first usable coverage decision
+   and includes every later executable decision in its return ledger.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are

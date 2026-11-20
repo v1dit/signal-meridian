@@ -98,6 +98,12 @@ measured period at the decision close. It verifies the ledger's `age_days`
 against those timestamps. A capture time alone cannot make an old measured
 period fresh; this audit still depends on the source report's recorded
 observations and does not prove their provider provenance.
+The complete coverage ledger must also follow its execution chain: each fill
+close becomes the next decision close, local session dates advance, and the
+number of observations available never falls. The newest measured period
+cannot move backward or change availability time without a newly available
+observation. These checks reject rehashed, reordered, or internally
+contradictory ledgers before comparison.
 
 Two reports using the current signal policy can compare without coverage, but
 the dashboard marks coverage as not recorded. Reports from an older signal
