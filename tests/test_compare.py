@@ -7,10 +7,11 @@ import unittest
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 
+from indicator_lab.backtest import run_backtest
 from indicator_lab.cli import main
 from indicator_lab.compare import compare_reports
 from indicator_lab.controls import delayed_attention_control
-from indicator_lab.models import BacktestRow, Signal
+from indicator_lab.models import BacktestRow, MarketBar, Signal
 from indicator_lab.provenance import sha256_file
 from indicator_lab.report import write_report
 
@@ -20,14 +21,18 @@ def make_rows(symbol: str, start_day: int, returns: list[float]) -> list[Backtes
     for offset, value in enumerate(returns):
         session = date(2026, 1, start_day + offset)
         execution = datetime.combine(session, time(21), tzinfo=timezone.utc)
+        decision = execution - timedelta(days=1)
+        cost = 0.001 if offset == 0 else 0.0
+        benchmark = value + cost
         rows.append(BacktestRow(
-            symbol=symbol, decision_at=execution - timedelta(days=1),
+            symbol=symbol, decision_at=decision,
             executed_at=execution, session_date=session,
             period_end=execution + timedelta(days=1),
             period_end_session_date=session + timedelta(days=1),
-            score=2.0, position=1, gross_return=value,
-            trading_cost=0.0, net_return=value,
-            benchmark_return=value / 2, split="test",
+            score=2.0, signal_observed_at=decision, signal_available_at=decision,
+            position=1, gross_return=benchmark,
+            trading_cost=cost, net_return=value,
+            benchmark_return=benchmark, split="test",
         ))
     return rows
 
@@ -191,8 +196,8 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(us["delayed_attention"]["periods"], us["strategy"]["periods"])
         self.assertEqual(india["delayed_attention"]["periods"], india["strategy"]["periods"])
         self.assertAlmostEqual(us["delayed_attention"]["total_return"],
-                               (1 - 0.01 - 0.001) * (1 + 0.015) - 1)
-        self.assertAlmostEqual(india["delayed_attention"]["total_return"], 0.019)
+                               (1 - 0.02 - 0.001) * (1 + 0.03) - 1)
+        self.assertAlmostEqual(india["delayed_attention"]["total_return"], 0.039)
         self.assertAlmostEqual(us["signal_control_gap"],
                                us["strategy"]["total_return"] - us["delayed_attention"]["total_return"])
         self.assertIn("temporal diagnostic", html_path.read_text())
@@ -206,8 +211,8 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(us["momentum"]["periods"], us["strategy"]["periods"])
         self.assertEqual(india["momentum"]["periods"], india["strategy"]["periods"])
         self.assertAlmostEqual(us["momentum"]["total_return"],
-                               (1 - 0.01 - 0.001) * (1 - 0.001) - 1)
-        self.assertAlmostEqual(india["momentum"]["total_return"], 0.019)
+                               (1 - 0.02 - 0.001) * (1 - 0.001) - 1)
+        self.assertAlmostEqual(india["momentum"]["total_return"], 0.039)
         self.assertAlmostEqual(us["signal_momentum_gap"],
                                us["strategy"]["total_return"] - us["momentum"]["total_return"])
         self.assertIn("starts in cash", html_path.read_text())
@@ -235,22 +240,49 @@ class CompareTests(unittest.TestCase):
         self.assertIn("Position activity", html_path.read_text())
         self.assertIn("preceding source-report period", html_path.read_text())
 
-    def test_rejects_invalid_strategy_activity_in_rehashed_ledger(self):
-        path = self.us / "periods.csv"
-        with path.open(newline="", encoding="utf-8") as handle:
-            reader = csv.DictReader(handle)
-            fields, ledger = reader.fieldnames, list(reader)
-        ledger[1]["trading_cost"] = "-0.001"
-        with path.open("w", newline="", encoding="utf-8") as handle:
-            writer = csv.DictWriter(handle, fieldnames=fields)
-            writer.writeheader()
-            writer.writerows(ledger)
-        summary_path = self.us / "summary.json"
-        summary = json.loads(summary_path.read_text())
-        summary["periods_sha256"] = sha256_file(path)
-        summary_path.write_text(json.dumps(summary))
-        with self.assertRaisesRegex(ValueError, "strategy position or trading cost"):
-            compare_reports(self.us, self.india, self.output)
+    def test_rejects_rehashed_invalid_strategy_ledger(self):
+        for field, value, error in (
+            ("signal_available_at", "2026-01-10T21:00:00+00:00", "unavailable at decision"),
+            ("position", "0", "disagrees with rule"),
+            ("trading_cost", "-0.001", "strategy position or trading cost"),
+            ("net_return", "0.8", "disagrees with rule"),
+        ):
+            with self.subTest(field=field):
+                self.write_sources()
+                path = self.us / "periods.csv"
+                with path.open(newline="", encoding="utf-8") as handle:
+                    reader = csv.DictReader(handle)
+                    fields, ledger = reader.fieldnames, list(reader)
+                ledger[1][field] = value
+                with path.open("w", newline="", encoding="utf-8") as handle:
+                    writer = csv.DictWriter(handle, fieldnames=fields)
+                    writer.writeheader()
+                    writer.writerows(ledger)
+                summary_path = self.us / "summary.json"
+                summary = json.loads(summary_path.read_text())
+                summary["periods_sha256"] = sha256_file(path)
+                summary_path.write_text(json.dumps(summary))
+                with self.assertRaisesRegex(ValueError, error):
+                    compare_reports(self.us, self.india, self.output)
+
+    def test_compares_real_zero_score_and_later_missing_signal(self):
+        for symbol, directory in (("ABC", self.us), ("XYZ", self.india)):
+            bars = [MarketBar(symbol, datetime(2026, 1, 5 + offset, 21,
+                                              tzinfo=timezone.utc), 100 + offset)
+                    for offset in range(5)]
+            signal = Signal(symbol, bars[0].close_at, "trends", "interest",
+                            bars[0].close_at, bars[0].close_at, 50.0, 0.0)
+            rows = run_backtest(bars, [signal], symbol=symbol,
+                                test_start=date(2026, 1, 6), threshold=0.0,
+                                cost_bps=10)
+            write_report(rows, directory, source="trends", metric="interest",
+                         test_start=date(2026, 1, 6), threshold=0.0, history=2,
+                         cost_bps=10, synthetic=True)
+        json_path, _ = compare_reports(self.us, self.india, self.output)
+        result = json.loads(json_path.read_text())
+        self.assertEqual(result["markets"]["us"]["strategy"]["periods"], 3)
+        self.assertEqual(result["markets"]["us"]["activity"]["strategy"]["entries"], 1)
+        self.assertEqual(result["markets"]["us"]["activity"]["strategy"]["exits"], 1)
 
     def test_rejects_unmatched_or_rehashed_invalid_momentum(self):
         self.write_sources(include_momentum=True, india_momentum=False)

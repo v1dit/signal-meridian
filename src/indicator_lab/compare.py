@@ -17,7 +17,9 @@ MATCHED_SETTINGS = ("source", "metric", "signal_policy", "momentum_policy", "his
                     "cost_bps", "test_start", "execution")
 REQUIRED_PERIOD_COLUMNS = {"symbol", "split", "decision_at", "executed_at",
                            "session_date", "period_end_session_date",
-                           "position", "trading_cost", "net_return", "benchmark_return"}
+                           "score", "signal_observed_at", "signal_available_at",
+                           "position", "gross_return", "trading_cost",
+                           "net_return", "benchmark_return"}
 REQUIRED_CONTROL_COLUMNS = {"control_source_decision_at", "control_source_available_at",
                             "control_score", "control_position", "control_trading_cost",
                             "control_net_return"}
@@ -97,6 +99,12 @@ def _load_report(directory: str | Path) -> dict:
         raise ValueError(f"{summary_path}: missing symbol")
     if not isinstance(summary["config"].get("synthetic"), bool):
         raise ValueError(f"{summary_path}: synthetic flag must be a boolean")
+    if (type(summary["config"].get("threshold")) not in (int, float)
+            or not isfinite(summary["config"]["threshold"])
+            or type(summary["config"].get("cost_bps")) not in (int, float)
+            or not isfinite(summary["config"]["cost_bps"])
+            or summary["config"]["cost_bps"] < 0):
+        raise ValueError(f"{summary_path}: invalid strategy threshold or cost")
     control_metadata = summary.get("control")
     control_lag = summary["config"]["control_lag_sessions"]
     if (control_metadata is None) != (control_lag is None):
@@ -136,6 +144,7 @@ def _load_report(directory: str | Path) -> dict:
     if not isinstance(expected_hash, str) or sha256_file(periods_path) != expected_hash:
         raise ValueError(f"{directory}: period ledger hash mismatch; rerun the source report")
     rows = []
+    previous_strategy_position = 0
     previous_control_position = 0
     control_source_count = 0
     previous_momentum_position = 0
@@ -164,11 +173,34 @@ def _load_report(directory: str | Path) -> dict:
                 if execution <= decision:
                     raise ValueError("execution must follow decision")
                 net, benchmark = float(row["net_return"]), float(row["benchmark_return"])
+                gross, score = float(row["gross_return"]), float(row["score"])
                 position, trading_cost = int(row["position"]), float(row["trading_cost"])
-                if not isfinite(net) or not isfinite(benchmark):
-                    raise ValueError("returns must be finite")
+                if not all(isfinite(value) for value in (net, benchmark, gross, score)):
+                    raise ValueError("strategy values and returns must be finite")
                 if position not in (0, 1) or not isfinite(trading_cost) or trading_cost < 0:
                     raise ValueError("strategy position or trading cost is invalid")
+                observed_at, available_at = row["signal_observed_at"], row["signal_available_at"]
+                if bool(observed_at) != bool(available_at):
+                    raise ValueError("strategy source timestamps are incomplete")
+                if observed_at:
+                    observed = parse_timestamp(observed_at)
+                    available = parse_timestamp(available_at)
+                    if observed > available or available > decision:
+                        raise ValueError("strategy uses a source unavailable at decision")
+                    expected_position = int(score >= summary["config"]["threshold"])
+                else:
+                    if score != 0.0:
+                        raise ValueError("missing strategy signal has nonzero score")
+                    expected_position = 0
+                expected_cost = abs(expected_position - previous_strategy_position) * summary["config"]["cost_bps"] / 10_000.0
+                expected_gross = expected_position * benchmark
+                if (position != expected_position
+                        or not isclose(trading_cost, expected_cost, rel_tol=1e-10, abs_tol=1e-12)
+                        or not isclose(gross, expected_gross, rel_tol=1e-10, abs_tol=1e-12)
+                        or not isclose(net, expected_gross - expected_cost,
+                                       rel_tol=1e-10, abs_tol=1e-12)):
+                    raise ValueError("strategy position, cost, or return disagrees with rule and benchmark")
+                previous_strategy_position = position
                 if row["split"] not in {"train", "test"}:
                     raise ValueError("invalid split")
                 if row["symbol"] != summary["config"].get("symbol"):
@@ -497,7 +529,7 @@ h1 {{font-size:clamp(54px,8vw,102px);line-height:.89;letter-spacing:-.07em;font-
 <section class="activity"><div class="eyebrow">Selected complete test intervals</div><h2>Position activity</h2><div class="activity-table"><table><thead><tr><th>Market</th><th>Rule</th><th>Long periods</th><th>Exposure</th><th>Entries</th><th>Exits</th><th>Changes</th><th>Charged cost (bp)</th></tr></thead><tbody>{''.join(activity_rows)}</tbody></table></div><p>Position changes use the immediately preceding source-report period, even when it lies outside the shared window. Charged costs sum the recorded basis-point deductions on selected intervals; they are not compounded return drag. Buy and hold is continuously long and uncharged.</p></section>
 <p class="control-note">{momentum_note}</p>
 <p class="control-note">{control_note}</p>
-<section class="notes"><div><div class="eyebrow">01 / What is comparable</div><h2>A fixed research rule.</h2><p>Source, metric, signal policy, history, stale-data limit, threshold, cost, and test start match across the two reports. Returns are recomputed from complete test intervals inside the shared date window.</p></div>
+<section class="notes"><div><div class="eyebrow">01 / What is comparable</div><h2>A fixed research rule.</h2><p>Source, metric, signal policy, history, stale-data limit, threshold, cost, and test start match across the two reports. Each strategy period's source times, position, cost, and return are checked before results are recomputed on complete test intervals inside the shared date window.</p></div>
 <div><div class="eyebrow">02 / What remains open</div><h2>Different market clocks.</h2><p>Session counts can differ. Returns remain in USD and INR, without FX conversion or same-day pairing. Shown source coverage uses the selected return intervals only; representativeness, company mapping, adjusted prices, and survivorship require separate review. Matching settings alone do not prove transferability.</p></div></section>
 <footer><span>Indicator Lab · research comparison</span><span>Source hashes and full metrics: comparison.json</span></footer></main></body></html>""", encoding="utf-8")
     return json_path, html_path
