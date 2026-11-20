@@ -92,6 +92,12 @@ The source report's all/train/test coverage totals and usable shares must
 also agree with the complete hashed coverage ledger, including warm-up
 decisions outside the return ledger. An empty split must have a null usable
 share.
+For each coverage decision, comparison also recomputes the status from the
+available observation count, configured history, and exact age of the newest
+measured period at the decision close. It verifies the ledger's `age_days`
+against those timestamps. A capture time alone cannot make an old measured
+period fresh; this audit still depends on the source report's recorded
+observations and does not prove their provider provenance.
 
 Two reports using the current signal policy can compare without coverage, but
 the dashboard marks coverage as not recorded. Reports from an older signal

@@ -2,7 +2,7 @@
 
 import csv
 import json
-from datetime import date
+from datetime import date, timedelta
 from html import escape
 from math import isclose, isfinite
 from pathlib import Path
@@ -29,14 +29,18 @@ REQUIRED_MOMENTUM_COLUMNS = {"momentum_reference_close_at", "momentum_reference_
                              "momentum_net_return"}
 REQUIRED_COVERAGE_COLUMNS = {"decision_at", "executed_at", "session_date",
                              "split", "status", "available_observations",
-                             "latest_observed_at", "latest_available_at"}
+                             "latest_observed_at", "latest_available_at", "age_days"}
 
 
-def _load_coverage(directory: Path, metadata: object, periods: list[dict]) -> tuple[dict, str] | tuple[None, None]:
+def _load_coverage(directory: Path, metadata: object, periods: list[dict], *,
+                   history: object, max_age_days: object) -> tuple[dict, str] | tuple[None, None]:
     if metadata is None:
         return None, None
     if not isinstance(metadata, dict) or not isinstance(metadata.get("ledger_sha256"), str):
         raise ValueError(f"{directory}: invalid coverage metadata")
+    if (type(history) is not int or history < 2
+            or type(max_age_days) is not int or not 0 <= max_age_days <= timedelta.max.days):
+        raise ValueError(f"{directory}: invalid coverage history or freshness setting")
     path = directory / "coverage.csv"
     expected_hash = metadata["ledger_sha256"]
     if sha256_file(path) != expected_hash:
@@ -60,7 +64,7 @@ def _load_coverage(directory: Path, metadata: object, periods: list[dict]) -> tu
                 available_count = int(row["available_observations"])
                 if available_count < 0 or (available_count == 0) != (row["status"] == "no_observation"):
                     raise ValueError("coverage count does not match status")
-                observed = available = None
+                observed = available = age_days = None
                 if available_count:
                     if not row["latest_observed_at"] or not row["latest_available_at"]:
                         raise ValueError("coverage value is missing source timestamps")
@@ -68,15 +72,23 @@ def _load_coverage(directory: Path, metadata: object, periods: list[dict]) -> tu
                     available = parse_timestamp(row["latest_available_at"])
                     if observed > available or available > decision:
                         raise ValueError("coverage uses a future source value")
+                    if not row["age_days"]:
+                        raise ValueError("coverage value is missing freshness age")
+                    age_days = float(row["age_days"])
+                    if not isfinite(age_days) or age_days < 0:
+                        raise ValueError("coverage freshness age must be finite and nonnegative")
                 elif row["latest_observed_at"] or row["latest_available_at"]:
                     raise ValueError("coverage without observations has source timestamps")
+                elif row["age_days"]:
+                    raise ValueError("coverage without observations has a freshness age")
                 if execution in rows:
                     raise ValueError("duplicate coverage execution")
             except (TypeError, ValueError) as exc:
                 raise ValueError(f"{path}:{line}: {exc}") from exc
             rows[execution] = {"session": session, "split": row["split"],
                                "status": row["status"], "decision": decision,
-                               "observed": observed, "available": available}
+                               "observed": observed, "available": available,
+                               "count": available_count, "age_days": age_days}
     for period in periods:
         item = rows.get(period["execution"])
         if (item is None or item["session"] != period["start"]
@@ -90,6 +102,22 @@ def _load_coverage(directory: Path, metadata: object, periods: list[dict]) -> tu
             or item["available"] != period["signal_available"]
         ):
             raise ValueError(f"{directory}: coverage source times disagree with strategy signal")
+    for item in rows.values():
+        if item["count"] == 0:
+            expected_status = "no_observation"
+        elif item["count"] <= history:
+            expected_status = "insufficient_history"
+        elif item["decision"] - item["observed"] > timedelta(days=max_age_days):
+            expected_status = "stale"
+        else:
+            expected_status = "usable"
+        if item["status"] != expected_status:
+            raise ValueError(f"{directory}: coverage status disagrees with history or freshness")
+        if item["count"] and not isclose(
+            item["age_days"], (item["decision"] - item["observed"]).total_seconds() / 86_400,
+            rel_tol=1e-9, abs_tol=1e-9,
+        ):
+            raise ValueError(f"{directory}: coverage freshness age disagrees with source time")
     summary = metadata.get("summary")
     if not isinstance(summary, dict):
         raise ValueError(f"{directory}: missing coverage summary")
@@ -342,7 +370,11 @@ def _load_report(directory: str | Path) -> dict:
         raise ValueError(f"{directory}: no out-of-sample periods")
     if any(left["start"] >= right["start"] for left, right in zip(test_rows, test_rows[1:])):
         raise ValueError(f"{directory}: test sessions are not strictly ordered")
-    coverage, coverage_hash = _load_coverage(directory, summary.get("coverage"), rows)
+    coverage, coverage_hash = _load_coverage(
+        directory, summary.get("coverage"), rows,
+        history=summary["config"]["history"],
+        max_age_days=summary["config"]["max_age_days"],
+    )
     return {"config": summary["config"], "provenance": summary.get("provenance"),
             "rows": rows, "test_rows": test_rows, "summary_sha256": sha256_file(summary_path),
             "periods_sha256": expected_hash, "coverage": coverage,

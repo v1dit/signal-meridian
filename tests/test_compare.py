@@ -489,6 +489,41 @@ class CompareTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "summary counts"):
             compare_reports(self.us, self.india, self.output)
 
+    def test_rejects_rehashed_coverage_classification_or_freshness_age(self):
+        for index, field, value, error in (
+            (1, "available_observations", "2", "history or freshness"),
+            (2, "status", "insufficient_history", "history or freshness"),
+            (2, "age_days", "7", "freshness age disagrees"),
+            (2, "age_days", "", "missing freshness age"),
+            (2, "age_days", "nan", "finite and nonnegative"),
+        ):
+            with self.subTest(index=index, field=field, value=value):
+                self.write_sources(include_coverage=True)
+                path = self.us / "coverage.csv"
+                with path.open(newline="", encoding="utf-8") as handle:
+                    reader = csv.DictReader(handle)
+                    fields, ledger = reader.fieldnames, list(reader)
+                ledger[index][field] = value
+                with path.open("w", newline="", encoding="utf-8") as handle:
+                    writer = csv.DictWriter(handle, fieldnames=fields)
+                    writer.writeheader()
+                    writer.writerows(ledger)
+                summary_path = self.us / "summary.json"
+                summary = json.loads(summary_path.read_text())
+                summary["coverage"]["ledger_sha256"] = sha256_file(path)
+                summary_path.write_text(json.dumps(summary))
+                with self.assertRaisesRegex(ValueError, error):
+                    compare_reports(self.us, self.india, self.output)
+
+    def test_stale_status_becomes_invalid_at_freshness_boundary(self):
+        self.write_sources(include_coverage=True)
+        summary_path = self.us / "summary.json"
+        summary = json.loads(summary_path.read_text())
+        summary["config"]["max_age_days"] = 8
+        summary_path.write_text(json.dumps(summary))
+        with self.assertRaisesRegex(ValueError, "history or freshness"):
+            compare_reports(self.us, self.india, self.output)
+
 
 if __name__ == "__main__":
     unittest.main()
