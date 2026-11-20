@@ -32,9 +32,19 @@ PYTHONPATH=src python3 -m indicator_lab.cli compare \
 The comparison verifies each source period ledger's hash, checks matching
 research settings, and requires USD and INR as the respective report
 currencies. It selects complete out-of-sample return intervals inside the
-shared local-date window, then recomputes strategy, local benchmark, and
-delayed-attention control metrics for each market. The output is
+shared local-date window, then recomputes strategy, local benchmark, price
+momentum, and delayed-attention control metrics for each market. The output is
 `comparison.json` and an offline `index.html` dashboard.
+
+For price momentum, comparison validates the complete hash-bound source
+ledger's price ratio, reference close timing, decision-time availability,
+position, transition cost, and net return. The position starts in cash on the
+first source-report period, so any entry cost there is included before the
+shared window is selected. The dashboard shows each market's local momentum
+return and the descriptive signal-minus-momentum return difference. Both
+reports must include the same momentum policy and lookback, or both omit the
+momentum ledger. A price-only baseline does not prove that an attention signal
+adds predictive power.
 
 For the delayed-attention control, comparison validates the full hash-bound
 period ledger before selecting the shared window. It checks that each source
@@ -70,7 +80,7 @@ Reddit coverage, company mapping, costs, liquidity, corporate actions, and
 survivorship can all change the interpretation. Fix the rule before observing
 the Indian test set and document that decision separately.
 
-Reports made before the period-ledger digest or the delayed-attention setting
-was added need to be rerun before comparison. Generated reports are excluded
-from Git.
+Reports made before the period-ledger digest, delayed-attention setting, or
+momentum policy was added need to be rerun before comparison. Generated
+reports are excluded from Git.
 

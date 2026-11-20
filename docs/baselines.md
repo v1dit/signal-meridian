@@ -26,7 +26,20 @@ The momentum score at decision close `i` is
 `close[i] / close[i - lookback] - 1`. No later price enters that score. Before
 enough closes exist, the baseline holds cash. The report aligns momentum
 returns to every alternative-data period, including those early cash periods,
-so train and test period counts are directly comparable.
+so train and test period counts are directly comparable. The baseline starts
+in cash on the first alternative-data return period and pays an entry cost if
+its first eligible score calls for a long position. This matched-window rule
+is identified as `aligned_cash_start_v1` in the report and experiment spec;
+older specs must be replaced before evaluating more test outcomes.
+
+The hash-bound `periods.csv` records the reference close timestamp and price,
+the decision close price, the score's availability time, position, transition
+cost, and net return for every momentum period. The close is treated as
+available at its decision close, while any trade fills at the next close.
+The [US–India comparison](cross-market.md) validates this ledger before
+recomputing momentum metrics on its selected shared test window. The price
+inputs still come from the supplied adjusted market file; the ledger cannot
+prove that those historical adjustments were known at each past decision.
 
 The momentum rule is a simple price-only check, not an optimized strategy or
 market-index replacement. Its lookback is fixed by the command, and choosing

@@ -21,12 +21,13 @@ PYTHONPATH=src python3 -m indicator_lab.cli spec-create \
 The command checks the provenance manifest and stores SHA-256 digests of the
 market, observations, calendar, and manifest files. Its settings include the
 symbol, source, metric, signal history, freshness limit, threshold, position
-change cost, momentum baseline lookback, delayed-attention control lag, first
-test session date, and signal policy identifier. The current policy uses the
-newest available measured period and measures freshness from its `observed_at`
-timestamp. A spec created under an older signal policy or without the control
-lag will fail verification and needs a new research plan before another test
-evaluation.
+change cost, momentum baseline lookback and policy, delayed-attention control
+lag, first test session date, and signal policy identifier. The current signal
+policy uses the newest available measured period and measures freshness from
+its `observed_at` timestamp. The momentum policy starts in cash on the first
+matched return period. A spec created under an older signal or momentum
+policy, or without the control lag, will fail verification and needs a new
+research plan before another test evaluation.
 
 Use the same values and the saved spec when running the imported analysis:
 

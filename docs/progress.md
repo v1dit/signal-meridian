@@ -53,11 +53,15 @@
 - Cross-market delayed-attention comparison on each exchange's complete
   shared-window test intervals. It validates the full source ledger's lag,
   availability, positions, costs, and returns before recomputing metrics.
+- Price-momentum price inputs, score, position, costs, and returns in the
+  hash-bound ordinary ledger, with a cash start at the first matched period.
+  Cross-market comparison validates that trace and recomputes momentum on
+  complete shared-window test intervals.
 
 ## Next valuable work
 
-1. Put the price-momentum baseline's period returns in the hash-bound ordinary
-   ledger, then compare it over the same complete shared test windows.
+1. Add exposure, position-change, and cost diagnostics by split so signal
+   returns can be read alongside how often each rule actually trades.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are
