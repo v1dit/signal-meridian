@@ -108,11 +108,14 @@
 - Ordinary report creation audits the coverage ledger's status, freshness age,
   source timing, count progression, chronology, and all/train/test summaries
   before publishing a coverage dashboard.
+- Standalone coverage-only diagnostics use the same ledger audit before writing
+  files, including valid runs with zero usable signals.
 
 ## Next valuable work
 
-1. Apply the same coverage-ledger audit before writing standalone coverage-only
-   diagnostics, including runs with no usable signal.
+1. Bind a point-in-time observation trace to ordinary reports so attention
+   scores and coverage counts can be checked against source rows during later
+   audits, while keeping raw provider exports out of Git.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are

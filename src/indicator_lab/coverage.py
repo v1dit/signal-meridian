@@ -210,6 +210,8 @@ def write_coverage_diagnostic(
     """Produce a coverage-only report even when no signal can be backtested."""
     if not synthetic and provenance is None:
         raise ValueError("imported-data coverage requires provenance")
+    validate_coverage_result(result, history=history,
+                             max_age_days=max_age_days, test_start=test_start)
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     json_path = directory / "coverage.json"

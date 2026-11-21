@@ -1,4 +1,5 @@
 import contextlib
+from copy import deepcopy
 import io
 import json
 import tempfile
@@ -6,9 +7,9 @@ import unittest
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from indicator_lab.cli import main
-from indicator_lab.coverage import analyze_coverage
 from indicator_lab.backtest import run_backtest
+from indicator_lab.cli import main
+from indicator_lab.coverage import analyze_coverage, write_coverage_diagnostic
 from indicator_lab.models import MarketBar, Observation
 from indicator_lab.provenance import sha256_file
 from indicator_lab.report import write_report
@@ -113,6 +114,35 @@ class CoverageTests(unittest.TestCase):
             self.assertFalse(payload["backtest_performed"])
             self.assertEqual(payload["ledger_sha256"], sha256_file(output / "coverage.csv"))
             self.assertIn("NOT MARKET EVIDENCE", (output / "index.html").read_text())
+
+    def test_standalone_writer_audits_no_signal_coverage_before_creating_files(self):
+        bars = [MarketBar("ABC", BASE + timedelta(days=index, hours=21), 100.0)
+                for index in range(5)]
+        result = analyze_coverage(bars, [], [], symbol="ABC", source="trends",
+                                  metric="interest", history=2, max_age_days=1,
+                                  test_start=date(2026, 1, 7))
+        self.assertTrue(all(item["status"] == "no_observation" for item in result["rows"]))
+        kwargs = dict(symbol="ABC", source="trends", metric="interest", history=2,
+                      max_age_days=1, test_start=date(2026, 1, 7), synthetic=True)
+        with tempfile.TemporaryDirectory() as root:
+            valid = Path(root) / "valid"
+            write_coverage_diagnostic(result, valid, **kwargs)
+            self.assertTrue((valid / "coverage.csv").exists())
+            for name, mutate, error in (
+                ("status", lambda item: item["rows"][0].update(status="usable"),
+                 "status disagrees"),
+                ("source", lambda item: item["rows"][0].update(latest_observed_at=BASE.isoformat()),
+                 "without observations has source fields"),
+                ("summary", lambda item: item["summary"]["all"].update(decisions=1),
+                 "summary counts disagree"),
+            ):
+                with self.subTest(name=name):
+                    altered = deepcopy(result)
+                    mutate(altered)
+                    output = Path(root) / name
+                    with self.assertRaisesRegex(ValueError, error):
+                        write_coverage_diagnostic(altered, output, **kwargs)
+                    self.assertFalse(output.exists())
 
 
 if __name__ == "__main__":

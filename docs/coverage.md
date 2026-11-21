@@ -25,6 +25,9 @@ The standalone command writes `coverage.json`, `coverage.csv`, and an offline
 SHA-256. A header-only observations CSV is valid for this diagnostic and
 produces `no_observation` for every executable decision. An imported-data run
 requires an explicit `--test-start` date and records the source manifest.
+The standalone writer checks coverage status, source timing, age, count
+progression, and summary totals before creating those files, including when
+every decision has `no_observation`.
 
 The ledger covers every market decision close for which a next-close fill and
 a later return interval exist. At each decision, it considers only source
