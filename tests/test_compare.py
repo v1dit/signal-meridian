@@ -101,7 +101,7 @@ def control_for(rows: list[BacktestRow]) -> list[dict]:
 
 
 def momentum_for(rows: list[BacktestRow]) -> list[dict]:
-    closes = [100.0, 110.0, 105.0]
+    closes = [rows[0].execution_close] + [row.execution_close for row in rows[:-1]]
     ledger = []
     previous_position = 0
     for index, row in enumerate(rows):
@@ -277,11 +277,29 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(us["momentum"]["periods"], us["strategy"]["periods"])
         self.assertEqual(india["momentum"]["periods"], india["strategy"]["periods"])
         self.assertAlmostEqual(us["momentum"]["total_return"],
-                               (1 - 0.02 - 0.001) * (1 - 0.001) - 1)
+                               (1 - 0.02 - 0.001) * (1 + 0.03) - 1)
         self.assertAlmostEqual(india["momentum"]["total_return"], 0.039)
         self.assertAlmostEqual(us["signal_momentum_gap"],
                                us["strategy"]["total_return"] - us["momentum"]["total_return"])
         self.assertIn("starts in cash", html_path.read_text())
+
+    def test_report_writer_rejects_momentum_price_conflicting_with_market_trace(self):
+        rows = make_rows("ABC", 5, [0.1, -0.02, 0.03])
+        for index, field, error in (
+            (1, "decision_close", "decision close disagrees"),
+            (2, "reference_close", "reference close disagrees"),
+        ):
+            with self.subTest(field=field):
+                momentum = momentum_for(rows)
+                momentum[index][field] += 1.0
+                output = self.output / f"bad-{field}"
+                with self.assertRaisesRegex(ValueError, error):
+                    write_report(rows, output, source="trends", metric="search_interest",
+                                 test_start=date(2026, 1, 5), threshold=1.0,
+                                 history=2, max_age_days=7, cost_bps=10,
+                                 synthetic=True, momentum_rows=momentum,
+                                 momentum_lookback=1)
+                self.assertFalse(output.exists())
 
     def test_compares_full_ordinary_report_with_all_diagnostics(self):
         self.write_sources(include_coverage=True, include_control=True,
@@ -300,8 +318,8 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(us["strategy"]["exits"], 1)
         self.assertEqual(india["strategy"]["entries"], 1)
         self.assertEqual(us["momentum"]["entries"], 1)
-        self.assertEqual(us["momentum"]["exits"], 1)
-        self.assertAlmostEqual(us["momentum"]["charged_cost_bps"], 20.0)
+        self.assertEqual(us["momentum"]["exits"], 0)
+        self.assertAlmostEqual(us["momentum"]["charged_cost_bps"], 10.0)
         self.assertAlmostEqual(india["momentum"]["charged_cost_bps"], 10.0)
         self.assertIn("Position activity", html_path.read_text())
         self.assertIn("preceding source-report period", html_path.read_text())
@@ -453,6 +471,32 @@ class CompareTests(unittest.TestCase):
                     reader = csv.DictReader(handle)
                     fields, ledger = reader.fieldnames, list(reader)
                 ledger[1][field] = value
+                with path.open("w", newline="", encoding="utf-8") as handle:
+                    writer = csv.DictWriter(handle, fieldnames=fields)
+                    writer.writeheader()
+                    writer.writerows(ledger)
+                summary_path = self.us / "summary.json"
+                summary = json.loads(summary_path.read_text())
+                summary["periods_sha256"] = sha256_file(path)
+                summary_path.write_text(json.dumps(summary))
+                with self.assertRaisesRegex(ValueError, error):
+                    compare_reports(self.us, self.india, self.output)
+
+    def test_rejects_rehashed_momentum_prices_outside_market_trace(self):
+        for index, price_field, error in (
+            (1, "momentum_decision_close", "decision close disagrees"),
+            (2, "momentum_reference_close", "reference close disagrees"),
+        ):
+            with self.subTest(price_field=price_field):
+                self.write_sources(include_momentum=True)
+                path = self.us / "periods.csv"
+                with path.open(newline="", encoding="utf-8") as handle:
+                    reader = csv.DictReader(handle)
+                    fields, ledger = reader.fieldnames, list(reader)
+                ledger[index][price_field] = str(float(ledger[index][price_field]) + 1)
+                decision_close = float(ledger[index]["momentum_decision_close"])
+                reference_close = float(ledger[index]["momentum_reference_close"])
+                ledger[index]["momentum_score"] = str(decision_close / reference_close - 1)
                 with path.open("w", newline="", encoding="utf-8") as handle:
                     writer = csv.DictWriter(handle, fieldnames=fields)
                     writer.writeheader()

@@ -91,11 +91,15 @@
 - Each return row records its execution and ending market closes. Report
   creation and comparison recompute benchmark returns from those prices and
   require a continuous close path, including the final return interval.
+- Price-momentum decision and reference closes are reconciled with the
+  ordinary market close trace wherever those timestamps overlap, both when
+  writing a report and when loading it for cross-market comparison.
 
 ## Next valuable work
 
-1. Reconcile price-momentum decision and reference closes with the ordinary
-   return ledger's market close trace wherever the source periods overlap.
+1. Retain a hash-bound market close history covering the momentum lookback
+   before the first return decision, so those earlier source prices can be
+   audited from the report as well.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are

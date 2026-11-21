@@ -78,6 +78,10 @@ return and the descriptive signal-minus-momentum return difference. Both
 reports must include the same momentum policy and lookback, or both omit the
 momentum ledger. A price-only baseline does not prove that an attention signal
 adds predictive power.
+When a momentum decision or reference close overlaps an execution close in
+the source return ledger, its recorded price must match the market close
+trace. Earlier closes outside that trace cannot be checked from the report
+alone.
 
 For the delayed-attention control, comparison validates the full hash-bound
 period ledger before selecting the shared window. It checks that each source

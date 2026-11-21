@@ -257,6 +257,7 @@ def _load_report(directory: str | Path) -> dict:
     control_source_count = 0
     previous_momentum_position = 0
     momentum_source_count = 0
+    known_market_closes = {}
     with periods_path.open(newline="", encoding="utf-8") as handle:
         reader = csv.DictReader(handle)
         if reader.fieldnames is None or not REQUIRED_PERIOD_COLUMNS.issubset(reader.fieldnames):
@@ -358,6 +359,14 @@ def _load_report(directory: str | Path) -> dict:
                                 or not isclose(score, decision_close / reference_close - 1,
                                                rel_tol=1e-10, abs_tol=1e-12)):
                             raise ValueError("momentum score does not match source closes")
+                        if (decision in known_market_closes
+                                and not isclose(decision_close, known_market_closes[decision],
+                                                rel_tol=1e-10, abs_tol=1e-12)):
+                            raise ValueError("momentum decision close disagrees with market close trace")
+                        if (reference_time in known_market_closes
+                                and not isclose(reference_close, known_market_closes[reference_time],
+                                                rel_tol=1e-10, abs_tol=1e-12)):
+                            raise ValueError("momentum reference close disagrees with market close trace")
                         momentum_source_count += 1
                     elif (reference_close_text or decision_close_text or available_at or score_text
                           or len(rows) >= momentum_lookback):
@@ -422,6 +431,7 @@ def _load_report(directory: str | Path) -> dict:
                          "momentum_net": momentum_net,
                          "momentum_position": momentum_position, "momentum_cost": momentum_cost,
                          "split": row["split"]})
+            known_market_closes[execution] = execution_close
     if len(rows) != summary.get("periods"):
         raise ValueError(f"{directory}: period count does not match report summary")
     if control_metadata is not None and control_source_count != control_metadata["source_signal_periods"]:

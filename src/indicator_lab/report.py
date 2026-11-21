@@ -109,6 +109,7 @@ def write_report(
                or momentum["split"] != row.split
                for row, momentum in zip(rows, momentum_rows)):
             raise ValueError("momentum does not align with report periods")
+        known_closes = {}
         for row, momentum in zip(rows, momentum_rows):
             reference_at, available_at = momentum["reference_close_at"], momentum["available_at"]
             if bool(reference_at) != bool(available_at):
@@ -116,8 +117,24 @@ def write_report(
             if reference_at and (parse_timestamp(reference_at) >= row.decision_at
                                  or parse_timestamp(available_at) > row.decision_at):
                 raise ValueError("momentum uses information after its decision")
+            if reference_at:
+                reference_time = parse_timestamp(reference_at)
+                reference_close = float(momentum["reference_close"])
+                decision_close = float(momentum["decision_close"])
+                if (not all(isfinite(value) and value > 0
+                            for value in (reference_close, decision_close))):
+                    raise ValueError("momentum source closes must be finite and positive")
+                if (row.decision_at in known_closes
+                        and not isclose(decision_close, known_closes[row.decision_at],
+                                        rel_tol=1e-10, abs_tol=1e-12)):
+                    raise ValueError("momentum decision close disagrees with market close trace")
+                if (reference_time in known_closes
+                        and not isclose(reference_close, known_closes[reference_time],
+                                        rel_tol=1e-10, abs_tol=1e-12)):
+                    raise ValueError("momentum reference close disagrees with market close trace")
             if not isfinite(momentum["net_return"]):
                 raise ValueError("momentum return must be finite")
+            known_closes[row.executed_at] = row.execution_close
     if (control_rows is None) != (control_lag_sessions is None):
         raise ValueError("delayed control rows and lag must be supplied together")
     if control_rows is not None:
