@@ -98,11 +98,14 @@
   configured lookback before the first return decision through the final
   return close. Report writing and comparison audit all momentum price inputs
   and require consecutive market closes for each return interval.
+- Ordinary report creation recomputes momentum score, position, transition
+  cost, and net return from its market close trace, keeping a real zero score
+  distinct from a missing source.
 
 ## Next valuable work
 
-1. Recompute momentum score, position, transition cost, and net return when
-   writing an ordinary report, using its new market-close trace.
+1. Recompute delayed-attention control score, position, transition cost, and
+   net return when writing an ordinary report, including missing-source rows.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are

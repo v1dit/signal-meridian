@@ -116,6 +116,7 @@ def write_report(
                or momentum["split"] != row.split
                for row, momentum in zip(rows, momentum_rows)):
             raise ValueError("momentum does not align with report periods")
+        previous_momentum_position = 0
         for row, momentum in zip(rows, momentum_rows):
             reference_at, available_at = momentum["reference_close_at"], momentum["available_at"]
             if bool(reference_at) != bool(available_at):
@@ -144,8 +145,31 @@ def write_report(
                 if not isclose(reference_close, expected_reference.close,
                                rel_tol=1e-10, abs_tol=1e-12):
                     raise ValueError("momentum reference close disagrees with market close trace")
-            if not isfinite(momentum["net_return"]):
-                raise ValueError("momentum return must be finite")
+                score = float(momentum["score"])
+                expected_score = (market_trace[decision_index].close
+                                  / expected_reference.close - 1.0)
+                if (not isfinite(score)
+                        or not isclose(score, expected_score,
+                                       rel_tol=1e-10, abs_tol=1e-12)):
+                    raise ValueError("momentum score disagrees with market closes")
+                expected_position = int(expected_score >= 0)
+            else:
+                if any(momentum[field] != "" for field in
+                       ("reference_close", "decision_close", "score")):
+                    raise ValueError("momentum source fields present without a reference")
+                expected_position = 0
+            position = momentum["position"]
+            if type(position) is not int or position != expected_position:
+                raise ValueError("momentum position disagrees with source score")
+            trading_cost = float(momentum["trading_cost"])
+            net_return = float(momentum["net_return"])
+            expected_cost = abs(position - previous_momentum_position) * cost_bps / 10_000.0
+            if (not isfinite(trading_cost) or not isfinite(net_return)
+                    or not isclose(trading_cost, expected_cost, rel_tol=1e-10, abs_tol=1e-12)
+                    or not isclose(net_return, position * row.benchmark_return - expected_cost,
+                                   rel_tol=1e-10, abs_tol=1e-12)):
+                raise ValueError("momentum cost or return disagrees with market rule")
+            previous_momentum_position = position
     if (control_rows is None) != (control_lag_sessions is None):
         raise ValueError("delayed control rows and lag must be supplied together")
     if control_rows is not None:

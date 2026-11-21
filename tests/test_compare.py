@@ -324,6 +324,27 @@ class CompareTests(unittest.TestCase):
                          momentum_lookback=1, market_bars=bars)
         self.assertFalse(output.exists())
 
+    def test_report_writer_rejects_inconsistent_momentum_arithmetic(self):
+        rows = make_rows("ABC", 5, [0.1, -0.02, 0.03])
+        for index, field, value, error in (
+            (1, "score", 0.5, "score disagrees"),
+            (1, "position", 0, "position disagrees"),
+            (1, "trading_cost", 0.0, "cost or return disagrees"),
+            (1, "net_return", 0.0, "cost or return disagrees"),
+            (0, "score", 0.0, "source fields present without a reference"),
+        ):
+            with self.subTest(index=index, field=field):
+                momentum = momentum_for(rows)
+                momentum[index][field] = value
+                output = self.output / f"bad-{index}-{field}"
+                with self.assertRaisesRegex(ValueError, error):
+                    write_report(rows, output, source="trends", metric="search_interest",
+                                 test_start=date(2026, 1, 5), threshold=1.0,
+                                 history=2, max_age_days=7, cost_bps=10,
+                                 synthetic=True, momentum_rows=momentum,
+                                 momentum_lookback=1, market_bars=market_for(rows))
+                self.assertFalse(output.exists())
+
     def test_compares_full_ordinary_report_with_all_diagnostics(self):
         self.write_sources(include_coverage=True, include_control=True,
                            include_momentum=True)

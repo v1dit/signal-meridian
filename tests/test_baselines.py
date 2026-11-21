@@ -78,6 +78,34 @@ class MomentumBaselineTests(unittest.TestCase):
                                          cost_bps=10)
         self.assertEqual([item["net_return"] for item in ledger], [0.0, 0.0])
         self.assertTrue(all(item["reference_close_at"] == "" for item in ledger))
+        with tempfile.TemporaryDirectory() as root:
+            output = Path(root) / "report"
+            write_report(target, output, source="trends", metric="interest",
+                         test_start=date(2026, 1, 6), threshold=1.0, history=2,
+                         cost_bps=10, synthetic=True, momentum_rows=ledger,
+                         momentum_lookback=10, market_bars=bars)
+            with (output / "periods.csv").open(newline="", encoding="utf-8") as handle:
+                periods = list(csv.DictReader(handle))
+            self.assertTrue(all(row["momentum_position"] == "0" for row in periods))
+
+    def test_near_zero_momentum_position_uses_market_prices(self):
+        bars = bars_for([100, 100, 99.99999999995, 100, 101])
+        signal = Signal("ABC", bars[0].close_at, "trends", "interest",
+                        bars[0].close_at, bars[0].close_at, 50, 2)
+        target = run_backtest(bars, [signal], symbol="ABC", test_start=date(2026, 1, 6))
+        ledger = aligned_momentum_ledger(bars, target, symbol="ABC", lookback=1,
+                                         cost_bps=10)
+        self.assertLess(ledger[2]["score"], 0)
+        ledger[2].update(score=0.0, position=1, trading_cost=0.0,
+                         net_return=target[2].benchmark_return)
+        with tempfile.TemporaryDirectory() as root:
+            output = Path(root) / "report"
+            with self.assertRaisesRegex(ValueError, "position disagrees"):
+                write_report(target, output, source="trends", metric="interest",
+                             test_start=date(2026, 1, 6), threshold=1.0, history=2,
+                             cost_bps=10, synthetic=True, momentum_rows=ledger,
+                             momentum_lookback=1, market_bars=bars)
+            self.assertFalse(output.exists())
 
     def test_report_rejects_future_momentum_price_availability(self):
         bars = bars_for([100, 105, 110, 115, 120, 125, 130])

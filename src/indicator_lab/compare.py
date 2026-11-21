@@ -382,9 +382,7 @@ def _load_report(directory: str | Path) -> dict:
                         decision_close = float(decision_close_text)
                         score = float(score_text)
                         if (not all(isfinite(value) for value in (reference_close, decision_close, score))
-                                or reference_close <= 0 or decision_close <= 0
-                                or not isclose(score, decision_close / reference_close - 1,
-                                               rel_tol=1e-10, abs_tol=1e-12)):
+                                or reference_close <= 0 or decision_close <= 0):
                             raise ValueError("momentum score does not match source closes")
                         if not isclose(decision_close, market_trace[decision_index].close,
                                        rel_tol=1e-10, abs_tol=1e-12):
@@ -393,12 +391,16 @@ def _load_report(directory: str | Path) -> dict:
                                 or not isclose(reference_close, trace_reference.close,
                                                rel_tol=1e-10, abs_tol=1e-12)):
                             raise ValueError("momentum reference close disagrees with market close trace")
+                        expected_score = (market_trace[decision_index].close
+                                          / trace_reference.close - 1)
+                        if not isclose(score, expected_score, rel_tol=1e-10, abs_tol=1e-12):
+                            raise ValueError("momentum score does not match source closes")
                         momentum_source_count += 1
                     elif (reference_close_text or decision_close_text or available_at or score_text
                           or len(rows) >= momentum_lookback):
                         raise ValueError("momentum source is missing or incomplete")
                     momentum_position = int(row["momentum_position"])
-                    expected_position = int(score >= 0) if reference_at else 0
+                    expected_position = int(expected_score >= 0) if reference_at else 0
                     if momentum_position not in (0, 1) or momentum_position != expected_position:
                         raise ValueError("momentum position does not match source score")
                     momentum_cost = float(row["momentum_trading_cost"])

@@ -49,6 +49,11 @@ They also require the decision, execution, and ending closes of each return
 period to be consecutive rows in the trace. The file makes the report
 self-contained for this arithmetic audit; it cannot verify the provider's
 original price adjustments or availability claims.
+Before saving an ordinary report, the writer now also recomputes the
+momentum score from those closes, checks the long-or-cash decision, carries
+the prior position into the next cost charge, and verifies net return. A
+blank source holds cash; a genuine zero score with source prices can go long
+under the fixed nonnegative rule.
 
 The momentum rule is a simple price-only check, not an optimized strategy or
 market-index replacement. Its lookback is fixed by the command, and choosing
