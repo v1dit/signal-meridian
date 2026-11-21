@@ -91,7 +91,9 @@ Ordinary reports include [source coverage diagnostics](docs/coverage.md) for
 every executable decision, including signal warm-up and stale-data periods.
 Use `coverage` when an imported source has no usable signal and a backtest
 cannot run. The [return ledger](docs/data-contract.md) records the observed and
-available times of the signal used for each strategy decision.
+available times of the signal used for each strategy decision. CLI reports
+also save a hash-bound trace of the selected normalized observations visible
+by the final decision for later source-level audits.
 
 For imported single-rule, sensitivity, and walk-forward analyses, create an
 [experiment specification](docs/experiment-spec.md) before reviewing test

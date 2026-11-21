@@ -11,6 +11,7 @@ from .baselines import MOMENTUM_POLICY
 from .coverage import STATUSES
 from .io import parse_timestamp
 from .market_trace import load_market_trace
+from .observation_trace import load_observation_trace
 from .metrics import position_activity, series_metrics
 from .provenance import sha256_file
 
@@ -263,6 +264,12 @@ def _load_report(directory: str | Path) -> dict:
         )
     market_index = ({bar.close_at: index for index, bar in enumerate(market_trace)}
                     if market_trace is not None else {})
+    observation_metadata = summary.get("observation_trace")
+    observation_trace = (load_observation_trace(
+        directory / "observations_trace.csv", observation_metadata,
+        source=summary["config"]["source"], symbol=summary["config"]["symbol"],
+        metric=summary["config"]["metric"],
+    ) if observation_metadata is not None else None)
     rows = []
     previous_strategy_position = 0
     previous_control_position = 0
@@ -473,6 +480,9 @@ def _load_report(directory: str | Path) -> dict:
         raise ValueError(f"{directory}: momentum source count does not match report summary")
     if market_trace is not None and rows and market_trace[-1].close_at != rows[-1]["period_end"]:
         raise ValueError(f"{directory}: market close trace does not end at final return close")
+    if (observation_trace is not None and parse_timestamp(
+            observation_metadata["through_decision_at"]) != rows[-1]["decision"]):
+        raise ValueError(f"{directory}: observation trace boundary disagrees with final decision")
     test_rows = [row for row in rows if row["split"] == "test"]
     if not test_rows:
         raise ValueError(f"{directory}: no out-of-sample periods")
@@ -517,7 +527,9 @@ def _load_report(directory: str | Path) -> dict:
             "coverage_sha256": coverage_hash, "control": control_metadata,
             "momentum": momentum_metadata,
             "market_trace_sha256": (summary["market_trace"]["ledger_sha256"]
-                                    if market_trace is not None else None)}
+                                    if market_trace is not None else None),
+            "observation_trace_sha256": (observation_metadata["ledger_sha256"]
+                                          if observation_trace is not None else None)}
 
 
 def _pct(value: float | int | None) -> str:
@@ -531,6 +543,8 @@ def compare_reports(us_directory: str | Path, india_directory: str | Path,
         raise ValueError("source reports differ in delayed-control availability; rerun both reports")
     if (us["momentum"] is None) != (india["momentum"] is None):
         raise ValueError("source reports differ in momentum availability; rerun both reports")
+    if (us["observation_trace_sha256"] is None) != (india["observation_trace_sha256"] is None):
+        raise ValueError("source reports differ in observation trace availability; rerun both reports")
     for setting in MATCHED_SETTINGS:
         if us["config"].get(setting) != india["config"].get(setting):
             raise ValueError(f"research settings differ: {setting}")
@@ -610,6 +624,7 @@ def compare_reports(us_directory: str | Path, india_directory: str | Path,
             "source_periods_sha256": report["periods_sha256"],
             "source_coverage_sha256": report["coverage_sha256"],
             "source_market_trace_sha256": report["market_trace_sha256"],
+            "source_observation_trace_sha256": report["observation_trace_sha256"],
         }
     comparison = {
         "window": {"start": start.isoformat(), "end": end.isoformat(),

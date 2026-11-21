@@ -41,6 +41,18 @@ so downloading an old period today does not make it fresh. Repeated rows for
 the same source, symbol, metric, and observed period are rejected; revisions
 need a separately designed vintage-aware data contract.
 
+Ordinary CLI reports save `observations_trace.csv` with the same six normalized
+columns for the selected symbol, source, and metric. It includes rows whose
+`available_at` is no later than the final report decision, ordered by
+availability time. `summary.json` records its SHA-256 digest, row count, and
+time bounds. Cross-market comparison checks that file and its metadata before
+loading a source report. The trace retains delayed backfills with their real
+availability times, so an old measured period cannot appear in an earlier
+decision. It is a report-local copy of normalized source values, not proof
+that the provider's original timestamps or values were correct. Its score and
+coverage calculations are not yet independently recomputed from the trace.
+Keep report outputs with licensed source data out of Git; `reports/` is ignored.
+
 Historical Google Trends exports can be normalized over the requested window,
 so exporting a series today does not establish that each historical value was
 available in that form on its historical date. Unless the provider documents a

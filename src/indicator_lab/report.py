@@ -13,7 +13,8 @@ from .coverage import STATUSES, validate_coverage_result, write_coverage_csv
 from .io import parse_timestamp
 from .market_trace import select_market_trace, write_market_trace
 from .metrics import equity_curve, position_activity, series_metrics, summarize
-from .models import BacktestRow, MarketBar
+from .models import BacktestRow, MarketBar, Observation
+from .observation_trace import select_observation_trace, write_observation_trace
 from .provenance import sha256_file
 from .signals import SIGNAL_POLICY
 
@@ -49,6 +50,7 @@ def write_report(
     momentum_rows: list[dict] | None = None,
     momentum_lookback: int | None = None,
     market_bars: list[MarketBar] | None = None,
+    observations: list[Observation] | None = None,
     control_rows: list[dict] | None = None,
     control_lag_sessions: int | None = None,
     coverage: dict | None = None,
@@ -245,6 +247,9 @@ def write_report(
             raise ValueError("return ledger must cover every decision from first usable coverage")
         validate_coverage_result(coverage, history=history,
                                  max_age_days=max_age_days, test_start=test_start)
+    observation_trace = (select_observation_trace(observations, rows, source=source,
+                                                  metric=metric)
+                         if observations is not None else None)
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     summary = summarize(rows)
@@ -286,6 +291,8 @@ def write_report(
     html_path = directory / "index.html"
     coverage_path = directory / "coverage.csv" if coverage is not None else None
     market_path = directory / "market_closes.csv" if market_trace is not None else None
+    observation_path = (directory / "observations_trace.csv"
+                        if observation_trace is not None else None)
     with csv_path.open("w", newline="", encoding="utf-8") as handle:
         fields = list(asdict(rows[0]))
         if momentum_rows is not None:
@@ -306,12 +313,17 @@ def write_report(
     market_trace_metadata = (write_market_trace(market_trace, market_path,
                                                 lookback=momentum_lookback)
                              if market_trace is not None else None)
+    observation_trace_metadata = (
+        write_observation_trace(observation_trace, observation_path,
+                                through_decision_at=rows[-1].decision_at)
+        if observation_trace is not None else None)
     payload = {"config": config, "provenance": provenance,
                "metrics": summary, "periods": len(rows),
                "activity": activity,
                "activity_definition": "long share of executable return periods; entries and exits counted with position carried across train/test boundary; charged cost is the sum of per-period basis-point charges, not compounded return drag",
                "periods_sha256": sha256_file(csv_path),
                "market_trace": market_trace_metadata,
+               "observation_trace": observation_trace_metadata,
                "experiment_spec": experiment_spec,
                "momentum": ({"definition": "past-only price momentum on aligned return windows, starting in cash with position-change costs",
                              "policy": MOMENTUM_POLICY, "lookback_sessions": momentum_lookback,
@@ -482,6 +494,7 @@ table {{ border-collapse:collapse;width:100%;font:13px ui-monospace,SFMono-Regul
 <section class="rule" style="margin-top:55px"><div class="section-head"><h2>Position activity</h2><div class="eyebrow">Matched executable return periods</div></div><div class="table-scroll"><table><thead><tr><th>Split</th><th>Rule</th><th>Long periods</th><th>Exposure</th><th>Entries</th><th>Exits</th><th>Changes</th><th>Charged cost (bp)</th></tr></thead><tbody>{''.join(activity_rows)}</tbody></table></div><p class="coverage-note">Exposure is the share of return periods held long. Entries and exits count position changes, including the transition from the train period into the test period. Charged cost sums per-period basis-point charges; it is not compounded return drag. Buy and hold is always long and has no charged trading costs in this report.</p></section>
 <section class="rule" style="margin-top:55px"><div class="section-head"><h2>Recent periods</h2><div class="eyebrow">Last 12 executable intervals</div></div><div class="table-scroll"><table><thead><tr><th>Executed</th><th>Split</th><th>Position</th><th>Score</th><th>Net return</th><th>Benchmark</th></tr></thead><tbody>{recent_rows}</tbody></table></div></section>
 <footer><span>Indicator Lab · reproducible local report</span><span>Summary JSON and full period CSV accompany this page.</span></footer></div></body></html>""", encoding="utf-8")
-    return tuple(path for path in (json_path, csv_path, html_path, coverage_path, market_path)
+    return tuple(path for path in (json_path, csv_path, html_path, coverage_path,
+                                   market_path, observation_path)
                  if path is not None)
 

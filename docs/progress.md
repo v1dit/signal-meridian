@@ -110,12 +110,16 @@
   before publishing a coverage dashboard.
 - Standalone coverage-only diagnostics use the same ledger audit before writing
   files, including valid runs with zero usable signals.
+- Ordinary CLI reports retain a SHA-256-bound trace of selected normalized
+  source observations available by the final decision. Cross-market comparison
+  checks its schema, hash, ordering, source identity, and time bounds; local
+  `reports/` outputs are excluded from Git.
 
 ## Next valuable work
 
-1. Bind a point-in-time observation trace to ordinary reports so attention
-   scores and coverage counts can be checked against source rows during later
-   audits, while keeping raw provider exports out of Git.
+1. Recompute coverage counts and latest measured periods from the observation
+   trace at each decision, then verify recorded signal scores from the same
+   point-in-time values before presenting ordinary or cross-market reports.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are

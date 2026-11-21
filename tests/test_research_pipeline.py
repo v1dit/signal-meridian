@@ -236,6 +236,12 @@ class EndToEndTests(unittest.TestCase):
             self.assertGreater(summary["coverage"]["summary"]["test"]["decisions"], 0)
             self.assertEqual(summary["coverage"]["ledger_sha256"],
                              sha256_file(output / "coverage.csv"))
+            self.assertEqual(summary["observation_trace"]["ledger_sha256"],
+                             sha256_file(output / "observations_trace.csv"))
+            with (output / "observations_trace.csv").open(newline="", encoding="utf-8") as handle:
+                trace = list(csv.DictReader(handle))
+            self.assertEqual(len(trace), summary["observation_trace"]["observations"])
+            self.assertTrue(all(row["source"] == "trends" for row in trace))
             self.assertGreater(summary["coverage"]["summary"]["all"]["decisions"],
                                summary["periods"])
             self.assertIn("SYNTHETIC DEMO", (output / "index.html").read_text())

@@ -8,7 +8,7 @@ dist/
 *.egg-info/
 data/raw/
 data/processed/
-reports/generated/
+reports/
 output/playwright/
 .playwright-cli/
 

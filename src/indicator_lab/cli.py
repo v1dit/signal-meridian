@@ -469,6 +469,7 @@ def main(argv: list[str] | None = None) -> int:
             momentum_rows=momentum_rows,
             momentum_lookback=args.momentum_lookback,
             market_bars=bars,
+            observations=observations,
             control_rows=control_rows,
             control_lag_sessions=args.control_lag_sessions,
             coverage=coverage,
