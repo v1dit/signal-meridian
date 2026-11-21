@@ -117,12 +117,15 @@
 - Report creation and cross-market comparison recount available observations
   and the newest measured period at every coverage decision from the
   hash-bound observation trace, including delayed backfills.
+- Report creation and cross-market comparison recompute each attention score
+  and signal presence from that trace at its decision time, checking source
+  timestamps and long-or-cash positions, including genuine zero scores.
 
 ## Next valuable work
 
-1. Recompute each ordinary report's attention score from the observation trace
-   as of its decision, preserving the difference between a real zero score
-   and a missing signal.
+1. Bind an observation trace to standalone coverage-only reports, then verify
+   their per-decision counts and newest measured periods even when no usable
+   signal exists.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are

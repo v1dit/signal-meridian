@@ -15,6 +15,7 @@ from .market_trace import select_market_trace, write_market_trace
 from .metrics import equity_curve, position_activity, series_metrics, summarize
 from .models import BacktestRow, MarketBar, Observation
 from .observation_trace import (audit_coverage_against_trace,
+                                audit_signals_against_trace,
                                 select_observation_trace, write_observation_trace)
 from .provenance import sha256_file
 from .signals import SIGNAL_POLICY
@@ -260,6 +261,11 @@ def write_report(
              if item["latest_available_at"] else None)
             for item in coverage["rows"]
         ])
+    if observation_trace is not None:
+        audit_signals_against_trace(observation_trace, [
+            (row.decision_at, row.score, row.signal_observed_at,
+             row.signal_available_at, row.position) for row in rows
+        ], history=history, max_age_days=max_age_days, threshold=threshold)
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     summary = summarize(rows)

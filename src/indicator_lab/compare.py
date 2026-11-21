@@ -11,7 +11,8 @@ from .baselines import MOMENTUM_POLICY
 from .coverage import STATUSES
 from .io import parse_timestamp
 from .market_trace import load_market_trace
-from .observation_trace import audit_coverage_against_trace, load_observation_trace
+from .observation_trace import (audit_coverage_against_trace,
+                                audit_signals_against_trace, load_observation_trace)
 from .metrics import position_activity, series_metrics
 from .provenance import sha256_file
 
@@ -498,6 +499,13 @@ def _load_report(directory: str | Path) -> dict:
             (item["decision"], item["count"], item["observed"], item["available"])
             for item in coverage.values()
         ])
+    if observation_trace is not None:
+        audit_signals_against_trace(observation_trace, [
+            (row["decision"], row["score"], row["signal_observed"],
+             row["signal_available"], row["position"]) for row in rows
+        ], history=summary["config"]["history"],
+            max_age_days=summary["config"]["max_age_days"],
+            threshold=summary["config"]["threshold"])
     expected_metrics = {}
     for split in ("all", "train", "test"):
         selected = [row for row in rows if split == "all" or row["split"] == split]

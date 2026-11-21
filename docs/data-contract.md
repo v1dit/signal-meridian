@@ -52,7 +52,10 @@ decision. It is a report-local copy of normalized source values, not proof
 that the provider's original timestamps or values were correct. Ordinary
 report writing and cross-market comparison now recount visible observations
 and identify the latest measured period at each coverage decision from this
-trace. Signal scores are not yet independently recomputed from its values.
+trace. They also recompute each recorded signal score, source period, and
+long-or-cash decision from the values visible at that decision. A missing
+signal remains distinct from a real zero score. This verifies the report
+against its local trace, not against an independently retrieved provider feed.
 Keep report outputs with licensed source data out of Git; `reports/` is ignored.
 
 Historical Google Trends exports can be normalized over the requested window,

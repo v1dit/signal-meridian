@@ -10,12 +10,15 @@ from pathlib import Path
 from indicator_lab.backtest import run_backtest
 from indicator_lab.cli import main
 from indicator_lab.compare import compare_reports
+from indicator_lab.coverage import analyze_coverage
 from indicator_lab.models import MarketBar, Observation
 from indicator_lab.observation_trace import (audit_coverage_against_trace,
+                                             audit_signals_against_trace,
                                              load_observation_trace,
                                              select_observation_trace,
                                              write_observation_trace)
 from indicator_lab.provenance import sha256_file
+from indicator_lab.report import write_report
 from indicator_lab.signals import build_spike_signals
 
 BASE = datetime(2026, 1, 5, 21, tzinfo=timezone.utc)
@@ -98,6 +101,30 @@ class ObservationTraceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "latest measured period disagrees"):
             audit_coverage_against_trace(trace, wrong_latest)
 
+    def test_zero_score_source_remains_distinct_from_missing_signal(self):
+        bars = [bar(day, 100 + day) for day in range(6)]
+        observations = [observation(day, 10.0) for day in range(3)]
+        signals = build_spike_signals(bars, observations, symbol="ABC", source="trends",
+                                      metric="interest", history=2, max_age_days=1)
+        rows = run_backtest(bars, signals, symbol="ABC", test_start=date(2026, 1, 9),
+                            threshold=0.0)
+        self.assertEqual([row.position for row in rows], [1, 0])
+        trace = select_observation_trace(observations, rows, source="trends", metric="interest")
+        decisions = [(row.decision_at, row.score, row.signal_observed_at,
+                      row.signal_available_at, row.position) for row in rows]
+        audit_signals_against_trace(trace, decisions, history=2,
+                                    max_age_days=1, threshold=0.0)
+        missing_real_zero = [(rows[0].decision_at, 0.0, None, None, 0), decisions[1]]
+        with self.assertRaisesRegex(ValueError, "signal presence disagrees"):
+            audit_signals_against_trace(trace, missing_real_zero, history=2,
+                                        max_age_days=1, threshold=0.0)
+        false_freshness = [decisions[0],
+                           (rows[1].decision_at, 0.0, observations[2].observed_at,
+                            observations[2].available_at, 1)]
+        with self.assertRaisesRegex(ValueError, "signal presence disagrees"):
+            audit_signals_against_trace(trace, false_freshness, history=2,
+                                        max_age_days=1, threshold=0.0)
+
     def test_comparison_verifies_cli_observation_traces(self):
         with tempfile.TemporaryDirectory() as root:
             directory = Path(root)
@@ -131,6 +158,42 @@ class ObservationTraceTests(unittest.TestCase):
             summary_path.write_text(json.dumps(summary))
             with self.assertRaisesRegex(ValueError, "trace count disagrees"):
                 compare_reports(us, india, directory / "rehashed")
+
+    def test_comparison_rejects_rehashed_score_not_in_source_trace(self):
+        bars = [bar(day, 100 + day) for day in range(7)]
+        observations = [observation(day, value) for day, value in
+                        enumerate((10.0, 20.0, 40.0, 30.0, 50.0))]
+        signals = build_spike_signals(bars, observations, symbol="ABC", source="trends",
+                                      metric="interest", history=2, max_age_days=7)
+        rows = run_backtest(bars, signals, symbol="ABC", test_start=date(2026, 1, 9))
+        coverage = analyze_coverage(bars, observations, signals, symbol="ABC",
+                                    source="trends", metric="interest", history=2,
+                                    max_age_days=7, test_start=date(2026, 1, 9))
+        with tempfile.TemporaryDirectory() as root:
+            directory = Path(root)
+            us, india = directory / "us", directory / "india"
+            for path in (us, india):
+                write_report(rows, path, source="trends", metric="interest",
+                             test_start=date(2026, 1, 9), threshold=1.0, history=2,
+                             max_age_days=7, cost_bps=10, synthetic=True,
+                             observations=observations, coverage=coverage)
+            compare_reports(us, india, directory / "valid")
+            periods_path = us / "periods.csv"
+            with periods_path.open(newline="", encoding="utf-8") as handle:
+                reader = csv.DictReader(handle)
+                fields, ledger = reader.fieldnames, list(reader)
+            self.assertEqual(ledger[-1]["position"], "1")
+            ledger[-1]["score"] = str(float(ledger[-1]["score"]) + 1)
+            with periods_path.open("w", newline="", encoding="utf-8") as handle:
+                writer = csv.DictWriter(handle, fieldnames=fields)
+                writer.writeheader()
+                writer.writerows(ledger)
+            summary_path = us / "summary.json"
+            summary = json.loads(summary_path.read_text())
+            summary["periods_sha256"] = sha256_file(periods_path)
+            summary_path.write_text(json.dumps(summary))
+            with self.assertRaisesRegex(ValueError, "trace signal score disagrees"):
+                compare_reports(us, india, directory / "tampered")
 
 
 if __name__ == "__main__":

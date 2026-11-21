@@ -1,5 +1,6 @@
 import contextlib
 from copy import deepcopy
+from dataclasses import replace
 import io
 import json
 import tempfile
@@ -117,6 +118,22 @@ class CoverageTests(unittest.TestCase):
             output = Path(root) / "report"
             with self.assertRaisesRegex(ValueError, "trace count disagrees"):
                 write_report(rows, output, source="trends", metric="interest",
+                             test_start=date(2026, 1, 9), threshold=1.0,
+                             history=2, max_age_days=1, cost_bps=10,
+                             synthetic=True, coverage=coverage, observations=items)
+            self.assertFalse(output.exists())
+
+    def test_ordinary_report_rejects_score_disagreeing_with_observation_trace(self):
+        bars, items, signals = self.sample()
+        coverage = analyze_coverage(bars, items, signals, symbol="ABC", source="trends",
+                                    metric="interest", history=2, max_age_days=1,
+                                    test_start=date(2026, 1, 9))
+        rows = run_backtest(bars, signals, symbol="ABC", test_start=date(2026, 1, 9))
+        altered = [replace(rows[0], score=rows[0].score + 1), *rows[1:]]
+        with tempfile.TemporaryDirectory() as root:
+            output = Path(root) / "report"
+            with self.assertRaisesRegex(ValueError, "trace signal score disagrees"):
+                write_report(altered, output, source="trends", metric="interest",
                              test_start=date(2026, 1, 9), threshold=1.0,
                              history=2, max_age_days=1, cost_bps=10,
                              synthetic=True, coverage=coverage, observations=items)

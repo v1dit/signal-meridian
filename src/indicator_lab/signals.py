@@ -9,6 +9,16 @@ from .timeline import ObservationTimeline
 SIGNAL_POLICY = "observed_period_asof_v2"
 
 
+def spike_score(timeline: ObservationTimeline, history: int) -> float:
+    """Score the latest measured value against earlier visible periods."""
+    current = timeline.latest
+    if current is None:
+        raise ValueError("cannot score without a visible observation")
+    prior = timeline.prior_values(history)
+    deviation = pstdev(prior)
+    return (current.value - mean(prior)) / deviation if deviation else 0.0
+
+
 def build_spike_signals(
     bars: list[MarketBar],
     observations: list[Observation],
@@ -43,9 +53,7 @@ def build_spike_signals(
         current = timeline.latest
         if bar.close_at - current.observed_at > timedelta(days=max_age_days):
             continue
-        prior = timeline.prior_values(history)
-        deviation = pstdev(prior)
-        score = (current.value - mean(prior)) / deviation if deviation else 0.0
+        score = spike_score(timeline, history)
         result.append(Signal(
             symbol=symbol,
             decision_at=bar.close_at,

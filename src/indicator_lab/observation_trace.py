@@ -1,12 +1,14 @@
 """Hash-bound normalized observations visible by an ordinary report's last decision."""
 
 import csv
-from datetime import datetime
+from datetime import datetime, timedelta
+from math import isclose, isfinite
 from pathlib import Path
 
 from .io import parse_timestamp
 from .models import BacktestRow, Observation
 from .provenance import sha256_file
+from .signals import spike_score
 from .timeline import ObservationTimeline
 
 FIELDS = ("source", "symbol", "metric", "observed_at", "available_at", "value")
@@ -45,6 +47,47 @@ def audit_coverage_against_trace(
         if ((recorded_observed, recorded_available)
                 != (expected_observed, expected_available)):
             raise ValueError("observation trace latest measured period disagrees with coverage")
+
+
+def audit_signals_against_trace(
+    trace: list[Observation],
+    decisions: list[tuple[datetime, float, datetime | None, datetime | None, int]],
+    *,
+    history: int,
+    max_age_days: int,
+    threshold: float,
+) -> None:
+    """Recompute the fixed signal rule using only observations visible then."""
+    if (type(history) is not int or history < 2 or type(max_age_days) is not int
+            or not 0 <= max_age_days <= timedelta.max.days
+            or not isfinite(threshold)):
+        raise ValueError("invalid observation trace signal settings")
+    timeline = ObservationTimeline(trace)
+    for decision_at, recorded_score, recorded_observed, recorded_available, position in decisions:
+        timeline.advance(decision_at)
+        current = timeline.latest
+        usable = (timeline.count > history and current is not None
+                  and decision_at - current.observed_at <= timedelta(days=max_age_days))
+        if (recorded_observed is None) != (recorded_available is None):
+            raise ValueError("observation trace signal source timestamps are incomplete")
+        if (recorded_available is not None) != usable:
+            raise ValueError("observation trace signal presence disagrees with source values")
+        if usable:
+            if ((recorded_observed, recorded_available)
+                    != (current.observed_at, current.available_at)):
+                raise ValueError("observation trace signal source disagrees with latest period")
+            expected_score = spike_score(timeline, history)
+            if (not isfinite(recorded_score)
+                    or not isclose(recorded_score, expected_score,
+                                   rel_tol=1e-10, abs_tol=1e-12)):
+                raise ValueError("observation trace signal score disagrees with source values")
+            expected_position = int(expected_score >= threshold)
+        else:
+            if recorded_score != 0.0:
+                raise ValueError("observation trace missing signal has nonzero score")
+            expected_position = 0
+        if position != expected_position:
+            raise ValueError("observation trace strategy position disagrees with source score")
 
 
 def write_observation_trace(trace: list[Observation], path: str | Path, *,
