@@ -40,11 +40,15 @@ The [US–India comparison](cross-market.md) validates this ledger before
 recomputing momentum metrics on its selected shared test window. The price
 inputs still come from the supplied adjusted market file; the ledger cannot
 prove that those historical adjustments were known at each past decision.
-Where a momentum decision or reference close falls on an execution close
-recorded in the ordinary return ledger, report creation and comparison now
-require the prices to agree. The first return decision and older lookback
-closes can precede that trace, so their price values remain auditable only
-against the supplied market file.
+An ordinary report with momentum also writes hash-bound `market_closes.csv`
+from the supplied market bars. It begins up to the configured number of
+sessions before the first return decision and ends at the final return close.
+Report creation and comparison require each momentum reference and decision
+price to match that trace, including prices before the first return period.
+They also require the decision, execution, and ending closes of each return
+period to be consecutive rows in the trace. The file makes the report
+self-contained for this arithmetic audit; it cannot verify the provider's
+original price adjustments or availability claims.
 
 The momentum rule is a simple price-only check, not an optimized strategy or
 market-index replacement. Its lookback is fixed by the command, and choosing

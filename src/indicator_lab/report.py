@@ -11,8 +11,9 @@ from pathlib import Path
 from .baselines import MOMENTUM_FIELDS, MOMENTUM_POLICY
 from .coverage import STATUSES, write_coverage_csv
 from .io import parse_timestamp
+from .market_trace import select_market_trace, write_market_trace
 from .metrics import equity_curve, position_activity, series_metrics, summarize
-from .models import BacktestRow
+from .models import BacktestRow, MarketBar
 from .provenance import sha256_file
 from .signals import SIGNAL_POLICY
 
@@ -47,6 +48,7 @@ def write_report(
     provenance: dict | None = None,
     momentum_rows: list[dict] | None = None,
     momentum_lookback: int | None = None,
+    market_bars: list[MarketBar] | None = None,
     control_rows: list[dict] | None = None,
     control_lag_sessions: int | None = None,
     coverage: dict | None = None,
@@ -100,20 +102,29 @@ def write_report(
         previous_row = row
     if (momentum_rows is None) != (momentum_lookback is None):
         raise ValueError("momentum rows and lookback must be supplied together")
+    market_trace = None
     if momentum_rows is not None:
         if len(momentum_rows) != len(rows) or momentum_lookback < 1:
             raise ValueError("momentum must align with all periods and use a positive lookback")
+        if market_bars is None:
+            raise ValueError("momentum reports require source market bars")
+        market_trace = select_market_trace(market_bars, rows, lookback=momentum_lookback)
+        trace_index = {bar.close_at: index for index, bar in enumerate(market_trace)}
         if any(momentum["decision_at"] != row.decision_at.isoformat()
                or momentum["executed_at"] != row.executed_at.isoformat()
                or momentum["period_end"] != row.period_end.isoformat()
                or momentum["split"] != row.split
                for row, momentum in zip(rows, momentum_rows)):
             raise ValueError("momentum does not align with report periods")
-        known_closes = {}
         for row, momentum in zip(rows, momentum_rows):
             reference_at, available_at = momentum["reference_close_at"], momentum["available_at"]
             if bool(reference_at) != bool(available_at):
                 raise ValueError("momentum source timestamps must both be present or absent")
+            decision_index = trace_index[row.decision_at]
+            expected_reference = (market_trace[decision_index - momentum_lookback]
+                                  if decision_index >= momentum_lookback else None)
+            if bool(reference_at) != (expected_reference is not None):
+                raise ValueError("momentum source presence disagrees with market lookback")
             if reference_at and (parse_timestamp(reference_at) >= row.decision_at
                                  or parse_timestamp(available_at) > row.decision_at):
                 raise ValueError("momentum uses information after its decision")
@@ -124,17 +135,17 @@ def write_report(
                 if (not all(isfinite(value) and value > 0
                             for value in (reference_close, decision_close))):
                     raise ValueError("momentum source closes must be finite and positive")
-                if (row.decision_at in known_closes
-                        and not isclose(decision_close, known_closes[row.decision_at],
-                                        rel_tol=1e-10, abs_tol=1e-12)):
+                if (reference_time != expected_reference.close_at
+                        or parse_timestamp(available_at) != row.decision_at):
+                    raise ValueError("momentum source disagrees with market lookback or availability")
+                if not isclose(decision_close, market_trace[decision_index].close,
+                               rel_tol=1e-10, abs_tol=1e-12):
                     raise ValueError("momentum decision close disagrees with market close trace")
-                if (reference_time in known_closes
-                        and not isclose(reference_close, known_closes[reference_time],
-                                        rel_tol=1e-10, abs_tol=1e-12)):
+                if not isclose(reference_close, expected_reference.close,
+                               rel_tol=1e-10, abs_tol=1e-12):
                     raise ValueError("momentum reference close disagrees with market close trace")
             if not isfinite(momentum["net_return"]):
                 raise ValueError("momentum return must be finite")
-            known_closes[row.executed_at] = row.execution_close
     if (control_rows is None) != (control_lag_sessions is None):
         raise ValueError("delayed control rows and lag must be supplied together")
     if control_rows is not None:
@@ -222,6 +233,7 @@ def write_report(
     csv_path = directory / "periods.csv"
     html_path = directory / "index.html"
     coverage_path = directory / "coverage.csv" if coverage is not None else None
+    market_path = directory / "market_closes.csv" if market_trace is not None else None
     with csv_path.open("w", newline="", encoding="utf-8") as handle:
         fields = list(asdict(rows[0]))
         if momentum_rows is not None:
@@ -239,11 +251,15 @@ def write_report(
                 ledger.update({f"control_{field}": control_rows[index][field]
                                for field in CONTROL_FIELDS})
             writer.writerow(ledger)
+    market_trace_metadata = (write_market_trace(market_trace, market_path,
+                                                lookback=momentum_lookback)
+                             if market_trace is not None else None)
     payload = {"config": config, "provenance": provenance,
                "metrics": summary, "periods": len(rows),
                "activity": activity,
                "activity_definition": "long share of executable return periods; entries and exits counted with position carried across train/test boundary; charged cost is the sum of per-period basis-point charges, not compounded return drag",
                "periods_sha256": sha256_file(csv_path),
+               "market_trace": market_trace_metadata,
                "experiment_spec": experiment_spec,
                "momentum": ({"definition": "past-only price momentum on aligned return windows, starting in cash with position-change costs",
                              "policy": MOMENTUM_POLICY, "lookback_sessions": momentum_lookback,
@@ -414,6 +430,6 @@ table {{ border-collapse:collapse;width:100%;font:13px ui-monospace,SFMono-Regul
 <section class="rule" style="margin-top:55px"><div class="section-head"><h2>Position activity</h2><div class="eyebrow">Matched executable return periods</div></div><div class="table-scroll"><table><thead><tr><th>Split</th><th>Rule</th><th>Long periods</th><th>Exposure</th><th>Entries</th><th>Exits</th><th>Changes</th><th>Charged cost (bp)</th></tr></thead><tbody>{''.join(activity_rows)}</tbody></table></div><p class="coverage-note">Exposure is the share of return periods held long. Entries and exits count position changes, including the transition from the train period into the test period. Charged cost sums per-period basis-point charges; it is not compounded return drag. Buy and hold is always long and has no charged trading costs in this report.</p></section>
 <section class="rule" style="margin-top:55px"><div class="section-head"><h2>Recent periods</h2><div class="eyebrow">Last 12 executable intervals</div></div><div class="table-scroll"><table><thead><tr><th>Executed</th><th>Split</th><th>Position</th><th>Score</th><th>Net return</th><th>Benchmark</th></tr></thead><tbody>{recent_rows}</tbody></table></div></section>
 <footer><span>Indicator Lab · reproducible local report</span><span>Summary JSON and full period CSV accompany this page.</span></footer></div></body></html>""", encoding="utf-8")
-    return ((json_path, csv_path, html_path, coverage_path) if coverage_path is not None
-            else (json_path, csv_path, html_path))
+    return tuple(path for path in (json_path, csv_path, html_path, coverage_path, market_path)
+                 if path is not None)
 

@@ -78,10 +78,13 @@ return and the descriptive signal-minus-momentum return difference. Both
 reports must include the same momentum policy and lookback, or both omit the
 momentum ledger. A price-only baseline does not prove that an attention signal
 adds predictive power.
-When a momentum decision or reference close overlaps an execution close in
-the source return ledger, its recorded price must match the market close
-trace. Earlier closes outside that trace cannot be checked from the report
-alone.
+The source report's SHA-256-bound `market_closes.csv` includes the configured
+lookback before its first return decision. Comparison verifies each momentum
+reference time and price against this trace, checks decision-time prices and
+source presence, and requires consecutive decision, execution, and ending
+market closes for every return interval. The comparison output records the
+source market trace digest. This verifies internal consistency of the
+supplied history, not the market provider's original adjustments.
 
 For the delayed-attention control, comparison validates the full hash-bound
 period ledger before selecting the shared window. It checks that each source
@@ -141,7 +144,7 @@ Reddit coverage, company mapping, costs, liquidity, corporate actions, and
 survivorship can all change the interpretation. Fix the rule before observing
 the Indian test set and document that decision separately.
 
-Reports made before the period-ledger digest, market close trace, signal source
+Reports made before the period-ledger digest, hash-bound market close trace, signal source
 timestamps, delayed-attention setting, or momentum policy was added need to be rerun
 before comparison. Generated reports are excluded from Git.
 

@@ -109,6 +109,13 @@ close must be the next period's execution close. This checks the final
 interval's arithmetic without needing a following return row. It does not
 independently establish that the supplied price history was adjusted or
 available from the named provider at that time.
+When price momentum is included, the report also writes `market_closes.csv`
+with `symbol,close_at,close`, starting up to the configured lookback before
+the first return decision and ending at the final period close. Its digest,
+row count, boundary timestamps, and lookback appear in `summary.json`.
+The writer checks the trace against the return rows and momentum inputs;
+comparison reloads and independently verifies those relationships. Missing
+or edited trace bytes require regenerating the source report.
 The writer also requires each recorded period end to follow execution and to
 be the next row's execution close. Its local period-end session date must be
 the next row's execution session date, and the train/test label must follow

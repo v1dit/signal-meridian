@@ -10,6 +10,7 @@ from pathlib import Path
 from .baselines import MOMENTUM_POLICY
 from .coverage import STATUSES
 from .io import parse_timestamp
+from .market_trace import load_market_trace
 from .metrics import position_activity, series_metrics
 from .provenance import sha256_file
 
@@ -251,13 +252,23 @@ def _load_report(directory: str | Path) -> dict:
     expected_hash = summary.get("periods_sha256")
     if not isinstance(expected_hash, str) or sha256_file(periods_path) != expected_hash:
         raise ValueError(f"{directory}: period ledger hash mismatch; rerun the source report")
+    if momentum_metadata is None:
+        if summary.get("market_trace") is not None:
+            raise ValueError(f"{summary_path}: market trace requires momentum metadata")
+        market_trace = None
+    else:
+        market_trace = load_market_trace(
+            directory / "market_closes.csv", summary.get("market_trace"),
+            symbol=summary["config"]["symbol"], lookback=momentum_lookback,
+        )
+    market_index = ({bar.close_at: index for index, bar in enumerate(market_trace)}
+                    if market_trace is not None else {})
     rows = []
     previous_strategy_position = 0
     previous_control_position = 0
     control_source_count = 0
     previous_momentum_position = 0
     momentum_source_count = 0
-    known_market_closes = {}
     with periods_path.open(newline="", encoding="utf-8") as handle:
         reader = csv.DictReader(handle)
         if reader.fieldnames is None or not REQUIRED_PERIOD_COLUMNS.issubset(reader.fieldnames):
@@ -302,6 +313,17 @@ def _load_report(directory: str | Path) -> dict:
                     raise ValueError("benchmark return disagrees with market closes")
                 if rows and rows[-1]["period_end_close"] != execution_close:
                     raise ValueError("market close changes across consecutive return periods")
+                if market_trace is not None:
+                    if any(time not in market_index for time in (decision, execution, period_end)):
+                        raise ValueError("market close trace misses a return period")
+                    if (market_index[execution] != market_index[decision] + 1
+                            or market_index[period_end] != market_index[execution] + 1):
+                        raise ValueError("return interval skips a market close")
+                    if (not isclose(execution_close, market_trace[market_index[execution]].close,
+                                    rel_tol=1e-10, abs_tol=1e-12)
+                            or not isclose(period_end_close, market_trace[market_index[period_end]].close,
+                                           rel_tol=1e-10, abs_tol=1e-12)):
+                        raise ValueError("return prices disagree with market close trace")
                 if position not in (0, 1) or not isfinite(trading_cost) or trading_cost < 0:
                     raise ValueError("strategy position or trading cost is invalid")
                 observed_at, available_at = row["signal_observed_at"], row["signal_available_at"]
@@ -342,6 +364,11 @@ def _load_report(directory: str | Path) -> dict:
                     decision_close_text = row["momentum_decision_close"]
                     available_at = row["momentum_available_at"]
                     score_text = row["momentum_score"]
+                    decision_index = market_index[decision]
+                    trace_reference = (market_trace[decision_index - momentum_lookback]
+                                       if decision_index >= momentum_lookback else None)
+                    if bool(reference_at) != (trace_reference is not None):
+                        raise ValueError("momentum source presence disagrees with market lookback")
                     if reference_at:
                         reference_time = parse_timestamp(reference_at)
                         expected_reference = (rows[len(rows) - momentum_lookback]["decision"]
@@ -359,13 +386,12 @@ def _load_report(directory: str | Path) -> dict:
                                 or not isclose(score, decision_close / reference_close - 1,
                                                rel_tol=1e-10, abs_tol=1e-12)):
                             raise ValueError("momentum score does not match source closes")
-                        if (decision in known_market_closes
-                                and not isclose(decision_close, known_market_closes[decision],
-                                                rel_tol=1e-10, abs_tol=1e-12)):
+                        if not isclose(decision_close, market_trace[decision_index].close,
+                                       rel_tol=1e-10, abs_tol=1e-12):
                             raise ValueError("momentum decision close disagrees with market close trace")
-                        if (reference_time in known_market_closes
-                                and not isclose(reference_close, known_market_closes[reference_time],
-                                                rel_tol=1e-10, abs_tol=1e-12)):
+                        if (reference_time != trace_reference.close_at
+                                or not isclose(reference_close, trace_reference.close,
+                                               rel_tol=1e-10, abs_tol=1e-12)):
                             raise ValueError("momentum reference close disagrees with market close trace")
                         momentum_source_count += 1
                     elif (reference_close_text or decision_close_text or available_at or score_text
@@ -431,13 +457,14 @@ def _load_report(directory: str | Path) -> dict:
                          "momentum_net": momentum_net,
                          "momentum_position": momentum_position, "momentum_cost": momentum_cost,
                          "split": row["split"]})
-            known_market_closes[execution] = execution_close
     if len(rows) != summary.get("periods"):
         raise ValueError(f"{directory}: period count does not match report summary")
     if control_metadata is not None and control_source_count != control_metadata["source_signal_periods"]:
         raise ValueError(f"{directory}: delayed-control source count does not match report summary")
     if momentum_metadata is not None and momentum_source_count != momentum_metadata["source_signal_periods"]:
         raise ValueError(f"{directory}: momentum source count does not match report summary")
+    if market_trace is not None and rows and market_trace[-1].close_at != rows[-1]["period_end"]:
+        raise ValueError(f"{directory}: market close trace does not end at final return close")
     test_rows = [row for row in rows if row["split"] == "test"]
     if not test_rows:
         raise ValueError(f"{directory}: no out-of-sample periods")
@@ -480,7 +507,9 @@ def _load_report(directory: str | Path) -> dict:
             "rows": rows, "test_rows": test_rows, "summary_sha256": sha256_file(summary_path),
             "periods_sha256": expected_hash, "coverage": coverage,
             "coverage_sha256": coverage_hash, "control": control_metadata,
-            "momentum": momentum_metadata}
+            "momentum": momentum_metadata,
+            "market_trace_sha256": (summary["market_trace"]["ledger_sha256"]
+                                    if market_trace is not None else None)}
 
 
 def _pct(value: float | int | None) -> str:
@@ -572,6 +601,7 @@ def compare_reports(us_directory: str | Path, india_directory: str | Path,
             "source_summary_sha256": report["summary_sha256"],
             "source_periods_sha256": report["periods_sha256"],
             "source_coverage_sha256": report["coverage_sha256"],
+            "source_market_trace_sha256": report["market_trace_sha256"],
         }
     comparison = {
         "window": {"start": start.isoformat(), "end": end.isoformat(),

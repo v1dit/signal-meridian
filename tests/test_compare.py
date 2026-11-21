@@ -126,6 +126,12 @@ def momentum_for(rows: list[BacktestRow]) -> list[dict]:
     return ledger
 
 
+def market_for(rows: list[BacktestRow]) -> list[MarketBar]:
+    return ([MarketBar(rows[0].symbol, rows[0].decision_at, rows[0].execution_close)]
+            + [MarketBar(row.symbol, row.executed_at, row.execution_close) for row in rows]
+            + [MarketBar(rows[-1].symbol, rows[-1].period_end, rows[-1].period_end_close)])
+
+
 class CompareTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -149,6 +155,7 @@ class CompareTests(unittest.TestCase):
                      provenance=provenance("USD", "XNYS"),
                      momentum_rows=momentum_for(us_rows) if include_momentum else None,
                      momentum_lookback=1 if include_momentum else None,
+                     market_bars=market_for(us_rows) if include_momentum else None,
                      control_rows=control_for(us_rows) if include_control else None,
                      control_lag_sessions=1 if include_control else None,
                      coverage=coverage_for(us_rows, us_statuses)
@@ -159,6 +166,7 @@ class CompareTests(unittest.TestCase):
                      provenance=provenance(india_currency, "XNSE"),
                      momentum_rows=momentum_for(india_rows) if include_momentum and india_momentum else None,
                      momentum_lookback=1 if include_momentum and india_momentum else None,
+                     market_bars=market_for(india_rows) if include_momentum and india_momentum else None,
                      control_rows=control_for(india_rows) if include_control and india_control else None,
                      control_lag_sessions=1 if include_control and india_control else None,
                      coverage=coverage_for(india_rows, india_statuses)
@@ -274,6 +282,8 @@ class CompareTests(unittest.TestCase):
         result = json.loads(json_path.read_text())
         us, india = result["markets"]["us"], result["markets"]["india"]
         self.assertEqual(result["settings"]["momentum_policy"], "aligned_cash_start_v1")
+        self.assertEqual(us["source_market_trace_sha256"],
+                         sha256_file(self.us / "market_closes.csv"))
         self.assertEqual(us["momentum"]["periods"], us["strategy"]["periods"])
         self.assertEqual(india["momentum"]["periods"], india["strategy"]["periods"])
         self.assertAlmostEqual(us["momentum"]["total_return"],
@@ -298,8 +308,21 @@ class CompareTests(unittest.TestCase):
                                  test_start=date(2026, 1, 5), threshold=1.0,
                                  history=2, max_age_days=7, cost_bps=10,
                                  synthetic=True, momentum_rows=momentum,
-                                 momentum_lookback=1)
+                                 momentum_lookback=1, market_bars=market_for(rows))
                 self.assertFalse(output.exists())
+
+    def test_report_writer_rejects_skipped_market_close(self):
+        rows = make_rows("ABC", 5, [0.1, -0.02, 0.03])
+        bars = market_for(rows)
+        bars.insert(1, MarketBar("ABC", rows[0].decision_at + timedelta(hours=1), 100.5))
+        output = self.output / "skipped-close"
+        with self.assertRaisesRegex(ValueError, "skips a market close"):
+            write_report(rows, output, source="trends", metric="search_interest",
+                         test_start=date(2026, 1, 5), threshold=1.0,
+                         history=2, max_age_days=7, cost_bps=10,
+                         synthetic=True, momentum_rows=momentum_for(rows),
+                         momentum_lookback=1, market_bars=bars)
+        self.assertFalse(output.exists())
 
     def test_compares_full_ordinary_report_with_all_diagnostics(self):
         self.write_sources(include_coverage=True, include_control=True,
@@ -507,6 +530,59 @@ class CompareTests(unittest.TestCase):
                 summary_path.write_text(json.dumps(summary))
                 with self.assertRaisesRegex(ValueError, error):
                     compare_reports(self.us, self.india, self.output)
+
+    def test_rejects_tampered_or_rehashed_market_close_history(self):
+        self.write_sources(include_momentum=True)
+        path = self.us / "market_closes.csv"
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write("\n")
+        with self.assertRaisesRegex(ValueError, "market close ledger hash mismatch"):
+            compare_reports(self.us, self.india, self.output)
+
+        for case, error in (
+            ("price", "momentum reference close disagrees"),
+            ("extra history", "momentum source presence disagrees"),
+            ("intermediate close", "skips a market close"),
+        ):
+            with self.subTest(case=case):
+                self.write_sources(include_momentum=True)
+                with path.open(newline="", encoding="utf-8") as handle:
+                    reader = csv.DictReader(handle)
+                    fields, trace = reader.fieldnames, list(reader)
+                if case == "price":
+                    trace[0]["close"] = "101"
+                elif case == "extra history":
+                    earlier = dict(trace[0])
+                    earlier["close_at"] = "2026-01-03T21:00:00+00:00"
+                    earlier["close"] = "99"
+                    trace.insert(0, earlier)
+                else:
+                    intermediate = dict(trace[0])
+                    intermediate["close_at"] = "2026-01-04T22:00:00+00:00"
+                    intermediate["close"] = "100.5"
+                    trace.insert(1, intermediate)
+                with path.open("w", newline="", encoding="utf-8") as handle:
+                    writer = csv.DictWriter(handle, fieldnames=fields)
+                    writer.writeheader()
+                    writer.writerows(trace)
+                summary_path = self.us / "summary.json"
+                summary = json.loads(summary_path.read_text())
+                metadata = summary["market_trace"]
+                metadata["ledger_sha256"] = sha256_file(path)
+                metadata["closes"] = len(trace)
+                metadata["first_close_at"] = trace[0]["close_at"]
+                summary_path.write_text(json.dumps(summary))
+                with self.assertRaisesRegex(ValueError, error):
+                    compare_reports(self.us, self.india, self.output)
+
+    def test_momentum_comparison_requires_market_close_metadata(self):
+        self.write_sources(include_momentum=True)
+        summary_path = self.us / "summary.json"
+        summary = json.loads(summary_path.read_text())
+        summary["market_trace"] = None
+        summary_path.write_text(json.dumps(summary))
+        with self.assertRaisesRegex(ValueError, "invalid market close trace metadata"):
+            compare_reports(self.us, self.india, self.output)
 
     def test_rejects_unmatched_or_rehashed_invalid_delayed_control(self):
         self.write_sources(include_control=True, india_control=False)

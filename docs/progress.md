@@ -94,12 +94,15 @@
 - Price-momentum decision and reference closes are reconciled with the
   ordinary market close trace wherever those timestamps overlap, both when
   writing a report and when loading it for cross-market comparison.
+- Momentum reports now include a SHA-256-bound market close ledger from the
+  configured lookback before the first return decision through the final
+  return close. Report writing and comparison audit all momentum price inputs
+  and require consecutive market closes for each return interval.
 
 ## Next valuable work
 
-1. Retain a hash-bound market close history covering the momentum lookback
-   before the first return decision, so those earlier source prices can be
-   audited from the report as well.
+1. Recompute momentum score, position, transition cost, and net return when
+   writing an ordinary report, using its new market-close trace.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are

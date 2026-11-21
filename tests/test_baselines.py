@@ -1,3 +1,5 @@
+import csv
+import json
 import unittest
 import tempfile
 from datetime import date, datetime, timedelta, timezone
@@ -7,6 +9,7 @@ from indicator_lab.backtest import run_backtest
 from indicator_lab.baselines import (aligned_momentum_ledger, aligned_momentum_returns,
                                      price_momentum_signals)
 from indicator_lab.models import MarketBar, Signal
+from indicator_lab.provenance import sha256_file
 from indicator_lab.report import write_report
 
 
@@ -52,6 +55,19 @@ class MomentumBaselineTests(unittest.TestCase):
         self.assertEqual([item["position"] for item in ledger], [1, 1])
         self.assertEqual([item["trading_cost"] for item in ledger], [0.001, 0.0])
         self.assertAlmostEqual(ledger[0]["net_return"], target[0].benchmark_return - 0.001)
+        with tempfile.TemporaryDirectory() as root:
+            output = Path(root) / "report"
+            write_report(target, output, source="trends", metric="interest",
+                         test_start=date(2026, 1, 6), threshold=1.0, history=2,
+                         cost_bps=10, synthetic=True, momentum_rows=ledger,
+                         momentum_lookback=2, market_bars=bars)
+            summary = json.loads((output / "summary.json").read_text())
+            self.assertEqual(summary["market_trace"]["ledger_sha256"],
+                             sha256_file(output / "market_closes.csv"))
+            with (output / "market_closes.csv").open(newline="", encoding="utf-8") as handle:
+                trace = list(csv.DictReader(handle))
+            self.assertEqual(trace[0]["close_at"], bars[1].close_at.isoformat())
+            self.assertEqual(trace[-1]["close_at"], target[-1].period_end.isoformat())
 
     def test_long_lookback_stays_in_cash(self):
         bars = bars_for([100, 105, 110, 115])
@@ -74,6 +90,22 @@ class MomentumBaselineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             output = Path(root) / "report"
             with self.assertRaisesRegex(ValueError, "after its decision"):
+                write_report(target, output, source="trends", metric="interest",
+                             test_start=date(2026, 1, 6), threshold=1.0, history=2,
+                             cost_bps=10, synthetic=True, momentum_rows=ledger,
+                             momentum_lookback=2, market_bars=bars)
+            self.assertFalse(output.exists())
+
+    def test_momentum_report_requires_original_market_bars(self):
+        bars = bars_for([100, 105, 110, 115, 120, 125, 130])
+        signal = Signal("ABC", bars[3].close_at, "trends", "interest",
+                        bars[3].close_at, bars[3].close_at, 50, 2)
+        target = run_backtest(bars, [signal], symbol="ABC", test_start=date(2026, 1, 6))
+        ledger = aligned_momentum_ledger(bars, target, symbol="ABC", lookback=2,
+                                         cost_bps=10)
+        with tempfile.TemporaryDirectory() as root:
+            output = Path(root) / "report"
+            with self.assertRaisesRegex(ValueError, "require source market bars"):
                 write_report(target, output, source="trends", metric="interest",
                              test_start=date(2026, 1, 6), threshold=1.0, history=2,
                              cost_bps=10, synthetic=True, momentum_rows=ledger,
