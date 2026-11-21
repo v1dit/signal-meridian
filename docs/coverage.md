@@ -55,6 +55,12 @@ executable close. Report creation checks that every executable coverage
 decision from that first usable signal onward has a return row; later cash
 periods cannot be omitted. The train/test split is based on the execution
 session date, not the source's observed date or its UTC calendar date.
+Before writing an ordinary report, the program also recalculates each status
+and measured-period age from the ledger's count and source timestamps. It
+checks that counts do not decrease, decisions and latest measured periods move
+forward consistently, and the all/train/test counts and usable shares match
+the decision rows. These checks validate ledger consistency; the report writer
+does not independently recount the original provider export.
 
 The ordinary `periods.csv` separately records the observed and available
 timestamps of the signal actually used on each return period. Empty signal

@@ -9,7 +9,7 @@ from math import isclose, isfinite
 from pathlib import Path
 
 from .baselines import MOMENTUM_FIELDS, MOMENTUM_POLICY
-from .coverage import STATUSES, write_coverage_csv
+from .coverage import STATUSES, validate_coverage_result, write_coverage_csv
 from .io import parse_timestamp
 from .market_trace import select_market_trace, write_market_trace
 from .metrics import equity_curve, position_activity, series_metrics, summarize
@@ -243,6 +243,8 @@ def write_report(
                 or [item["decision_at"] for item in coverage["rows"][first_usable:]]
                 != [row.decision_at.isoformat() for row in rows]):
             raise ValueError("return ledger must cover every decision from first usable coverage")
+        validate_coverage_result(coverage, history=history,
+                                 max_age_days=max_age_days, test_start=test_start)
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     summary = summarize(rows)

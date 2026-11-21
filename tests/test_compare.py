@@ -260,6 +260,47 @@ class CompareTests(unittest.TestCase):
                          coverage=coverage_for(rows, ["usable", "usable", "stale"]))
         self.assertFalse(output.exists())
 
+    def test_report_writer_audits_coverage_classification_and_summary(self):
+        rows = make_rows("ABC", 5, [0.1, -0.02, 0.03],
+                         ["usable", "usable", "stale"])
+        statuses = ["usable", "usable", "stale"]
+        for name, changes, error in (
+            ("status", {"status": "insufficient_history"}, "status disagrees with history"),
+            ("age", {"age_days": 0.0}, "freshness age disagrees"),
+            ("future", {"latest_available_at": rows[2].executed_at.isoformat()},
+             "unavailable at decision"),
+            ("count", {"available_observations": 2,
+                       "status": "insufficient_history"}, "count decreased"),
+        ):
+            with self.subTest(name=name):
+                coverage = coverage_for(rows, statuses)
+                coverage["rows"][2].update(changes)
+                output = self.output / f"bad-coverage-{name}"
+                with self.assertRaisesRegex(ValueError, error):
+                    write_report(rows, output, source="trends", metric="search_interest",
+                                 test_start=date(2026, 1, 5), threshold=1.0,
+                                 history=2, max_age_days=7, cost_bps=10,
+                                 synthetic=True, coverage=coverage)
+                self.assertFalse(output.exists())
+        for name, change, error in (
+            ("counts", ("statuses", "stale", 0), "summary counts disagree"),
+            ("share", ("usable_share", None, 0.0), "usable share disagrees"),
+        ):
+            with self.subTest(name=name):
+                coverage = coverage_for(rows, statuses)
+                field, key, value = change
+                if key is None:
+                    coverage["summary"]["all"][field] = value
+                else:
+                    coverage["summary"]["all"][field][key] = value
+                output = self.output / f"bad-coverage-{name}"
+                with self.assertRaisesRegex(ValueError, error):
+                    write_report(rows, output, source="trends", metric="search_interest",
+                                 test_start=date(2026, 1, 5), threshold=1.0,
+                                 history=2, max_age_days=7, cost_bps=10,
+                                 synthetic=True, coverage=coverage)
+                self.assertFalse(output.exists())
+
     def test_compares_delayed_control_on_complete_shared_test_periods(self):
         self.write_sources(include_control=True)
         json_path, html_path = compare_reports(self.us, self.india, self.output)

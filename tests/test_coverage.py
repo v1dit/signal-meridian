@@ -8,8 +8,10 @@ from pathlib import Path
 
 from indicator_lab.cli import main
 from indicator_lab.coverage import analyze_coverage
+from indicator_lab.backtest import run_backtest
 from indicator_lab.models import MarketBar, Observation
 from indicator_lab.provenance import sha256_file
+from indicator_lab.report import write_report
 from indicator_lab.signals import build_spike_signals
 
 
@@ -82,6 +84,21 @@ class CoverageTests(unittest.TestCase):
                          (BASE + timedelta(days=2, hours=18)).isoformat())
         self.assertEqual(row["latest_available_at"], captured.isoformat())
         self.assertGreater(row["age_days"], 2)
+
+    def test_ordinary_report_accepts_warmup_and_stale_coverage(self):
+        bars, items, signals = self.sample()
+        coverage = analyze_coverage(bars, items, signals, symbol="ABC", source="trends",
+                                    metric="interest", history=2, max_age_days=1,
+                                    test_start=date(2026, 1, 9))
+        rows = run_backtest(bars, signals, symbol="ABC", test_start=date(2026, 1, 9))
+        with tempfile.TemporaryDirectory() as root:
+            output = Path(root) / "report"
+            write_report(rows, output, source="trends", metric="interest",
+                         test_start=date(2026, 1, 9), threshold=1.0,
+                         history=2, max_age_days=1, cost_bps=10,
+                         synthetic=True, coverage=coverage)
+            self.assertEqual(json.loads((output / "summary.json").read_text())
+                             ["coverage"]["summary"]["all"]["decisions"], 6)
 
     def test_synthetic_cli_writes_auditable_coverage_only_report(self):
         with tempfile.TemporaryDirectory() as folder:

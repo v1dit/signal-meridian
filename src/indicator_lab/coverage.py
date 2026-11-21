@@ -4,8 +4,10 @@ import csv
 import json
 from datetime import date, datetime, timedelta
 from html import escape
+from math import isclose, isfinite
 from pathlib import Path
 
+from .io import parse_timestamp
 from .models import MarketBar, Observation, Signal
 from .provenance import sha256_file
 from .signals import SIGNAL_POLICY
@@ -92,6 +94,92 @@ def analyze_coverage(
         "summary": summary,
         "rows": rows,
     }
+
+
+def validate_coverage_result(result: dict, *, history: int,
+                             max_age_days: int, test_start: date) -> None:
+    """Audit an in-memory coverage ledger before publishing its summary."""
+    if (type(history) is not int or history < 2 or type(max_age_days) is not int
+            or not 0 <= max_age_days <= timedelta.max.days):
+        raise ValueError("invalid coverage history or freshness setting")
+    if (not isinstance(result, dict) or not isinstance(result.get("rows"), list)
+            or not result["rows"]):
+        raise ValueError("coverage needs executable decisions")
+    previous = None
+    for item in result["rows"]:
+        if not isinstance(item, dict):
+            raise ValueError("invalid coverage decision")
+        decision = parse_timestamp(item["decision_at"])
+        execution = parse_timestamp(item["executed_at"])
+        session = date.fromisoformat(item["session_date"])
+        count = item["available_observations"]
+        if execution <= decision or item["split"] != ("test" if session >= test_start else "train"):
+            raise ValueError("coverage decision time or split is invalid")
+        if type(count) is not int or count < 0:
+            raise ValueError("coverage available-observation count is invalid")
+        if count:
+            observed = parse_timestamp(item["latest_observed_at"])
+            available = parse_timestamp(item["latest_available_at"])
+            if observed > available or available > decision:
+                raise ValueError("coverage uses a source unavailable at decision")
+            age = item["age_days"]
+            expected_age = (decision - observed).total_seconds() / 86_400
+            if (type(age) not in (int, float) or not isfinite(age) or age < 0
+                    or not isclose(age, expected_age, rel_tol=1e-9, abs_tol=1e-9)):
+                raise ValueError("coverage freshness age disagrees with source time")
+            expected_status = ("insufficient_history" if count <= history else
+                               "stale" if decision - observed > timedelta(days=max_age_days)
+                               else "usable")
+        else:
+            if any(item[field] != "" for field in
+                   ("latest_observed_at", "latest_available_at", "age_days")):
+                raise ValueError("coverage without observations has source fields")
+            observed = available = None
+            expected_status = "no_observation"
+        if item["status"] != expected_status:
+            raise ValueError("coverage status disagrees with history or freshness")
+        if previous is not None:
+            if decision != previous["execution"] or session <= previous["session"]:
+                raise ValueError("coverage decisions are not chronological and continuous")
+            if count < previous["count"]:
+                raise ValueError("coverage available-observation count decreased")
+            if count == previous["count"] and (observed, available) != (
+                    previous["observed"], previous["available"]):
+                raise ValueError("coverage source changed without a new observation")
+            if previous["observed"] is not None and observed < previous["observed"]:
+                raise ValueError("coverage newest measured period moved backward")
+            if observed == previous["observed"] and available != previous["available"]:
+                raise ValueError("coverage newest measured period changed availability")
+            if observed != previous["observed"] and available is not None and (
+                    available <= previous["decision"]):
+                raise ValueError("coverage newer measured period was already available")
+        previous = {"decision": decision, "execution": execution, "session": session,
+                    "count": count, "observed": observed, "available": available}
+    summary = result.get("summary")
+    if not isinstance(summary, dict):
+        raise ValueError("coverage summary is missing")
+    for split in ("all", "train", "test"):
+        selected = [item for item in result["rows"] if split == "all" or item["split"] == split]
+        counts = {status: sum(item["status"] == status for item in selected)
+                  for status in STATUSES}
+        expected_share = counts["usable"] / len(selected) if selected else None
+        item = summary.get(split)
+        if (not isinstance(item, dict) or type(item.get("decisions")) is not int
+                or item["decisions"] != len(selected)
+                or not isinstance(item.get("statuses"), dict)
+                or set(item["statuses"]) != set(STATUSES)
+                or any(type(item["statuses"][status]) is not int
+                       or item["statuses"][status] != value
+                       for status, value in counts.items())):
+            raise ValueError("coverage summary counts disagree with decisions")
+        share = item.get("usable_share")
+        if expected_share is None:
+            valid_share = share is None
+        else:
+            valid_share = (type(share) in (int, float) and isfinite(share)
+                           and isclose(share, expected_share, rel_tol=1e-12, abs_tol=1e-12))
+        if not valid_share:
+            raise ValueError("coverage summary usable share disagrees with decisions")
 
 
 def write_coverage_csv(result: dict, path: str | Path) -> str:

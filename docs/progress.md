@@ -105,11 +105,14 @@
   control source to the exact earlier strategy signal, including its score and
   availability time. Report creation checks control position, transition cost,
   and net return before publishing the dashboard.
+- Ordinary report creation audits the coverage ledger's status, freshness age,
+  source timing, count progression, chronology, and all/train/test summaries
+  before publishing a coverage dashboard.
 
 ## Next valuable work
 
-1. Recompute coverage status, observation counts, and measured-period age at
-   ordinary report creation before publishing its dashboard.
+1. Apply the same coverage-ledger audit before writing standalone coverage-only
+   diagnostics, including runs with no usable signal.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are
