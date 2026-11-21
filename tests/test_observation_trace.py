@@ -11,7 +11,8 @@ from indicator_lab.backtest import run_backtest
 from indicator_lab.cli import main
 from indicator_lab.compare import compare_reports
 from indicator_lab.models import MarketBar, Observation
-from indicator_lab.observation_trace import (load_observation_trace,
+from indicator_lab.observation_trace import (audit_coverage_against_trace,
+                                             load_observation_trace,
                                              select_observation_trace,
                                              write_observation_trace)
 from indicator_lab.provenance import sha256_file
@@ -80,6 +81,23 @@ class ObservationTraceTests(unittest.TestCase):
                 load_observation_trace(path, metadata, source="trends",
                                        symbol="ABC", metric="interest")
 
+    def test_delayed_backfill_adds_to_count_without_becoming_latest(self):
+        observations, rows = self.sample()
+        trace = select_observation_trace(observations, rows, source="trends", metric="interest")
+        latest = observations[2]
+        decisions = [(row.decision_at, count, latest.observed_at, latest.available_at)
+                     for row, count in zip(rows, (3, 3, 4))]
+        audit_coverage_against_trace(trace, decisions)
+        wrong_count = [*decisions[:-1], (rows[-1].decision_at, 3,
+                                       latest.observed_at, latest.available_at)]
+        with self.assertRaisesRegex(ValueError, "trace count disagrees"):
+            audit_coverage_against_trace(trace, wrong_count)
+        backfill = observations[3]
+        wrong_latest = [*decisions[:-1], (rows[-1].decision_at, 4,
+                                         backfill.observed_at, backfill.available_at)]
+        with self.assertRaisesRegex(ValueError, "latest measured period disagrees"):
+            audit_coverage_against_trace(trace, wrong_latest)
+
     def test_comparison_verifies_cli_observation_traces(self):
         with tempfile.TemporaryDirectory() as root:
             directory = Path(root)
@@ -96,6 +114,23 @@ class ObservationTraceTests(unittest.TestCase):
                 handle.write("\n")
             with self.assertRaisesRegex(ValueError, "observation trace hash mismatch"):
                 compare_reports(us, india, directory / "tampered")
+            with (us / "observations_trace.csv").open(newline="", encoding="utf-8") as handle:
+                reader = csv.DictReader(handle)
+                fields, ledger = reader.fieldnames, list(reader)
+            ledger.pop(0)
+            with (us / "observations_trace.csv").open("w", newline="", encoding="utf-8") as handle:
+                writer = csv.DictWriter(handle, fieldnames=fields)
+                writer.writeheader()
+                writer.writerows(ledger)
+            summary_path = us / "summary.json"
+            summary = json.loads(summary_path.read_text())
+            metadata = summary["observation_trace"]
+            metadata["ledger_sha256"] = sha256_file(us / "observations_trace.csv")
+            metadata["observations"] = len(ledger)
+            metadata["first_available_at"] = ledger[0]["available_at"]
+            summary_path.write_text(json.dumps(summary))
+            with self.assertRaisesRegex(ValueError, "trace count disagrees"):
+                compare_reports(us, india, directory / "rehashed")
 
 
 if __name__ == "__main__":

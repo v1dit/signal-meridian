@@ -14,7 +14,8 @@ from .io import parse_timestamp
 from .market_trace import select_market_trace, write_market_trace
 from .metrics import equity_curve, position_activity, series_metrics, summarize
 from .models import BacktestRow, MarketBar, Observation
-from .observation_trace import select_observation_trace, write_observation_trace
+from .observation_trace import (audit_coverage_against_trace,
+                                select_observation_trace, write_observation_trace)
 from .provenance import sha256_file
 from .signals import SIGNAL_POLICY
 
@@ -250,6 +251,15 @@ def write_report(
     observation_trace = (select_observation_trace(observations, rows, source=source,
                                                   metric=metric)
                          if observations is not None else None)
+    if observation_trace is not None and coverage is not None:
+        audit_coverage_against_trace(observation_trace, [
+            (parse_timestamp(item["decision_at"]), item["available_observations"],
+             parse_timestamp(item["latest_observed_at"])
+             if item["latest_observed_at"] else None,
+             parse_timestamp(item["latest_available_at"])
+             if item["latest_available_at"] else None)
+            for item in coverage["rows"]
+        ])
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     summary = summarize(rows)

@@ -7,6 +7,7 @@ from pathlib import Path
 from .io import parse_timestamp
 from .models import BacktestRow, Observation
 from .provenance import sha256_file
+from .timeline import ObservationTimeline
 
 FIELDS = ("source", "symbol", "metric", "observed_at", "available_at", "value")
 
@@ -26,6 +27,24 @@ def select_observation_trace(observations: list[Observation], rows: list[Backtes
     if len({item.observed_at for item in selected}) != len(selected):
         raise ValueError("observation trace contains duplicate measured periods")
     return selected
+
+
+def audit_coverage_against_trace(
+    trace: list[Observation],
+    decisions: list[tuple[datetime, int, datetime | None, datetime | None]],
+) -> None:
+    """Recount source values visible at each decision in measured-period order."""
+    timeline = ObservationTimeline(trace)
+    for decision_at, recorded_count, recorded_observed, recorded_available in decisions:
+        timeline.advance(decision_at)
+        if recorded_count != timeline.count:
+            raise ValueError("observation trace count disagrees with coverage decision")
+        latest = timeline.latest
+        expected_observed = latest.observed_at if latest is not None else None
+        expected_available = latest.available_at if latest is not None else None
+        if ((recorded_observed, recorded_available)
+                != (expected_observed, expected_available)):
+            raise ValueError("observation trace latest measured period disagrees with coverage")
 
 
 def write_observation_trace(trace: list[Observation], path: str | Path, *,

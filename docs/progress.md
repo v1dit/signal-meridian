@@ -114,12 +114,15 @@
   source observations available by the final decision. Cross-market comparison
   checks its schema, hash, ordering, source identity, and time bounds; local
   `reports/` outputs are excluded from Git.
+- Report creation and cross-market comparison recount available observations
+  and the newest measured period at every coverage decision from the
+  hash-bound observation trace, including delayed backfills.
 
 ## Next valuable work
 
-1. Recompute coverage counts and latest measured periods from the observation
-   trace at each decision, then verify recorded signal scores from the same
-   point-in-time values before presenting ordinary or cross-market reports.
+1. Recompute each ordinary report's attention score from the observation trace
+   as of its decision, preserving the difference between a real zero score
+   and a missing signal.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are

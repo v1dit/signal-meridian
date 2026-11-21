@@ -65,6 +65,15 @@ forward consistently, and the all/train/test counts and usable shares match
 the decision rows. These checks validate ledger consistency; the report writer
 does not independently recount the original provider export.
 
+When an ordinary report includes both coverage and
+`observations_trace.csv`, report creation and cross-market comparison also
+recount the normalized source rows whose
+availability time has passed at each decision. They check both the recorded
+count and the newest measured period against that trace. A late-arriving older
+period increases the count without replacing the newest period. The trace is
+local, hash-bound report evidence; it cannot independently prove the upstream
+provider's history.
+
 The ordinary `periods.csv` separately records the observed and available
 timestamps of the signal actually used on each return period. Empty signal
 timestamps distinguish a missing signal from a real score of zero; both have

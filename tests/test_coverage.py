@@ -97,9 +97,30 @@ class CoverageTests(unittest.TestCase):
             write_report(rows, output, source="trends", metric="interest",
                          test_start=date(2026, 1, 9), threshold=1.0,
                          history=2, max_age_days=1, cost_bps=10,
-                         synthetic=True, coverage=coverage)
+                         synthetic=True, coverage=coverage, observations=items)
             self.assertEqual(json.loads((output / "summary.json").read_text())
                              ["coverage"]["summary"]["all"]["decisions"], 6)
+
+    def test_ordinary_report_rejects_coverage_count_missing_a_source_row(self):
+        bars, items, signals = self.sample()
+        coverage = analyze_coverage(bars, items, signals, symbol="ABC", source="trends",
+                                    metric="interest", history=2, max_age_days=1,
+                                    test_start=date(2026, 1, 9))
+        rows = run_backtest(bars, signals, symbol="ABC", test_start=date(2026, 1, 9))
+        coverage["rows"][1].update(status="no_observation", available_observations=0,
+                                   latest_observed_at="", latest_available_at="", age_days="")
+        for split in ("all", "train"):
+            counts = coverage["summary"][split]["statuses"]
+            counts["insufficient_history"] -= 1
+            counts["no_observation"] += 1
+        with tempfile.TemporaryDirectory() as root:
+            output = Path(root) / "report"
+            with self.assertRaisesRegex(ValueError, "trace count disagrees"):
+                write_report(rows, output, source="trends", metric="interest",
+                             test_start=date(2026, 1, 9), threshold=1.0,
+                             history=2, max_age_days=1, cost_bps=10,
+                             synthetic=True, coverage=coverage, observations=items)
+            self.assertFalse(output.exists())
 
     def test_synthetic_cli_writes_auditable_coverage_only_report(self):
         with tempfile.TemporaryDirectory() as folder:

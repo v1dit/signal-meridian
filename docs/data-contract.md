@@ -49,8 +49,10 @@ time bounds. Cross-market comparison checks that file and its metadata before
 loading a source report. The trace retains delayed backfills with their real
 availability times, so an old measured period cannot appear in an earlier
 decision. It is a report-local copy of normalized source values, not proof
-that the provider's original timestamps or values were correct. Its score and
-coverage calculations are not yet independently recomputed from the trace.
+that the provider's original timestamps or values were correct. Ordinary
+report writing and cross-market comparison now recount visible observations
+and identify the latest measured period at each coverage decision from this
+trace. Signal scores are not yet independently recomputed from its values.
 Keep report outputs with licensed source data out of Git; `reports/` is ignored.
 
 Historical Google Trends exports can be normalized over the requested window,
