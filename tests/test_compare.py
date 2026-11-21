@@ -22,12 +22,14 @@ def make_rows(symbol: str, start_day: int, returns: list[float],
     with_coverage = statuses is not None
     statuses = statuses if statuses is not None else ["usable"] * len(returns)
     previous_position = 0
+    execution_close = 100.0
     first_decision = datetime(2026, 1, start_day - 1, 21, tzinfo=timezone.utc)
     for offset, value in enumerate(returns):
         session = date(2026, 1, start_day + offset)
         execution = datetime.combine(session, time(21), tzinfo=timezone.utc)
         decision = execution - timedelta(days=1)
         benchmark = value + (0.001 if offset == 0 else 0.0)
+        period_end_close = execution_close * (1.0 + benchmark)
         present = statuses[offset] == "usable"
         observed = first_decision - timedelta(days=6) if with_coverage else decision
         available = first_decision if with_coverage else decision
@@ -35,8 +37,10 @@ def make_rows(symbol: str, start_day: int, returns: list[float],
         cost = abs(position - previous_position) * 0.001
         rows.append(BacktestRow(
             symbol=symbol, decision_at=decision,
-            executed_at=execution, session_date=session,
+            executed_at=execution, execution_close=execution_close,
+            session_date=session,
             period_end=execution + timedelta(days=1),
+            period_end_close=period_end_close,
             period_end_session_date=session + timedelta(days=1),
             score=2.0 if present else 0.0,
             signal_observed_at=observed if present else None,
@@ -46,6 +50,7 @@ def make_rows(symbol: str, start_day: int, returns: list[float],
             benchmark_return=benchmark, split="test",
         ))
         previous_position = position
+        execution_close = period_end_close
     return rows
 
 
@@ -340,6 +345,36 @@ class CompareTests(unittest.TestCase):
                     reader = csv.DictReader(handle)
                     fields, ledger = reader.fieldnames, list(reader)
                 ledger[0][field] = value
+                with path.open("w", newline="", encoding="utf-8") as handle:
+                    writer = csv.DictWriter(handle, fieldnames=fields)
+                    writer.writeheader()
+                    writer.writerows(ledger)
+                summary_path = self.us / "summary.json"
+                summary = json.loads(summary_path.read_text())
+                summary["periods_sha256"] = sha256_file(path)
+                summary_path.write_text(json.dumps(summary))
+                with self.assertRaisesRegex(ValueError, error):
+                    compare_reports(self.us, self.india, self.output)
+
+    def test_rejects_rehashed_market_close_or_benchmark_edits(self):
+        for case, error in (
+            ("benchmark", "benchmark return disagrees"),
+            ("final close", "benchmark return disagrees"),
+            ("close continuity", "market close changes"),
+        ):
+            with self.subTest(case=case):
+                self.write_sources(include_coverage=True)
+                path = self.us / "periods.csv"
+                with path.open(newline="", encoding="utf-8") as handle:
+                    reader = csv.DictReader(handle)
+                    fields, ledger = reader.fieldnames, list(reader)
+                if case == "benchmark":
+                    ledger[2]["benchmark_return"] = "0.8"
+                elif case == "final close":
+                    ledger[2]["period_end_close"] = "999"
+                else:
+                    ledger[1]["execution_close"] = str(float(ledger[1]["execution_close"]) * 2)
+                    ledger[1]["period_end_close"] = str(float(ledger[1]["period_end_close"]) * 2)
                 with path.open("w", newline="", encoding="utf-8") as handle:
                     writer = csv.DictWriter(handle, fieldnames=fields)
                     writer.writeheader()

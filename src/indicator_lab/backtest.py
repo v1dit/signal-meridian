@@ -59,8 +59,10 @@ def run_backtest(
             symbol=symbol,
             decision_at=decision.close_at,
             executed_at=execution.close_at,
+            execution_close=execution.close,
             session_date=session_date,
             period_end=end.close_at,
+            period_end_close=end.close,
             period_end_session_date=(session_dates[end.close_at] if session_dates is not None
                                      else end.close_at.date()),
             score=signal.score if signal else 0.0,

@@ -88,11 +88,14 @@
 - Report creation and cross-market comparison verify return-end chronology,
   adjacent interval continuity, and train/test labels from execution session
   dates before showing or comparing results.
+- Each return row records its execution and ending market closes. Report
+  creation and comparison recompute benchmark returns from those prices and
+  require a continuous close path, including the final return interval.
 
 ## Next valuable work
 
-1. Record execution and period-end market closes in the return ledger so a
-   comparison can recompute benchmark returns, including its final interval.
+1. Reconcile price-momentum decision and reference closes with the ordinary
+   return ledger's market close trace wherever the source periods overlap.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are

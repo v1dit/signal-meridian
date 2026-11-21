@@ -72,8 +72,10 @@ class BacktestRow:
     symbol: str
     decision_at: datetime
     executed_at: datetime
+    execution_close: float
     session_date: date
     period_end: datetime
+    period_end_close: float
     period_end_session_date: date
     score: float
     signal_observed_at: datetime | None
@@ -86,6 +88,9 @@ class BacktestRow:
     split: str
 
     def __post_init__(self) -> None:
+        if (not isfinite(self.execution_close) or self.execution_close <= 0
+                or not isfinite(self.period_end_close) or self.period_end_close <= 0):
+            raise ValueError("backtest market closes must be finite and positive")
         if (self.signal_observed_at is None) != (self.signal_available_at is None):
             raise ValueError("backtest signal timestamps must both be present or absent")
         if self.signal_observed_at is not None:

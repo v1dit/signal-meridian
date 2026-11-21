@@ -102,6 +102,13 @@ A real zero score has populated source timestamps and can open a position at
 a zero threshold. The writer checks the source times, threshold decision,
 position-change cost, and gross and net return against the same executable
 benchmark interval before saving a report.
+Each row also records `execution_close` and `period_end_close`, the adjusted
+market prices at the two closes that bound its return. The benchmark return
+must equal `period_end_close / execution_close - 1`, and a period's ending
+close must be the next period's execution close. This checks the final
+interval's arithmetic without needing a following return row. It does not
+independently establish that the supplied price history was adjusted or
+available from the named provider at that time.
 The writer also requires each recorded period end to follow execution and to
 be the next row's execution close. Its local period-end session date must be
 the next row's execution session date, and the train/test label must follow

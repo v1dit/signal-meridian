@@ -110,11 +110,18 @@ class BacktestTests(unittest.TestCase):
                         item.observed_at, item.available_at, 80, 2.0)
         rows = run_backtest(bars, [signal], symbol="ABC", test_start=date(2026, 1, 6), cost_bps=10)
         self.assertEqual(rows[0].executed_at, bars[1].close_at)
+        self.assertEqual(rows[0].execution_close, bars[1].close)
+        self.assertEqual(rows[0].period_end_close, bars[2].close)
         self.assertAlmostEqual(rows[0].benchmark_return, 0.1)
         self.assertAlmostEqual(rows[0].net_return, 0.099)
         self.assertEqual(rows[1].position, 0)
         self.assertAlmostEqual(rows[1].trading_cost, 0.001)
         self.assertEqual(rows[0].split, "test")
+        for changes in ({"execution_close": 0.0}, {"period_end_close": float("nan")}):
+            with self.subTest(changes=changes), self.assertRaisesRegex(
+                ValueError, "market closes must be finite and positive"
+            ):
+                replace(rows[0], **changes)
 
     def test_zero_score_signal_differs_from_missing_signal_at_zero_threshold(self):
         bars = [bar(day, 100 + day) for day in range(4)]
@@ -176,6 +183,28 @@ class BacktestTests(unittest.TestCase):
                                  history=2, cost_bps=10, synthetic=True)
                 self.assertFalse(output.exists())
 
+    def test_report_rejects_unverified_benchmark_or_broken_close_path(self):
+        bars = [bar(day, 100 + day) for day in range(4)]
+        signal = Signal("ABC", bars[0].close_at, "trends", "interest",
+                        bars[0].close_at, bars[0].close_at, 50, 2.0)
+        rows = run_backtest(bars, [signal], symbol="ABC", test_start=date(2026, 1, 6),
+                            threshold=1.0, cost_bps=10)
+        changed = (
+            ([replace(rows[0], benchmark_return=0.8), rows[1]], "benchmark return"),
+            ([replace(rows[0], period_end_close=122.0), rows[1]], "benchmark return"),
+            ([rows[0], replace(rows[1], execution_close=rows[1].execution_close * 2,
+                              period_end_close=rows[1].period_end_close * 2)],
+             "market close changes"),
+        )
+        for bad_rows, error in changed:
+            with self.subTest(error=error, row=bad_rows), tempfile.TemporaryDirectory() as folder:
+                output = Path(folder) / "report"
+                with self.assertRaisesRegex(ValueError, error):
+                    write_report(bad_rows, output, source="trends", metric="interest",
+                                 test_start=date(2026, 1, 6), threshold=1.0,
+                                 history=2, cost_bps=10, synthetic=True)
+                self.assertFalse(output.exists())
+
     def test_summary_keeps_test_separate(self):
         bars = [bar(0, 100), bar(1, 100), bar(2, 110), bar(3, 100)]
         item = observation(0, 80)
@@ -215,6 +244,13 @@ class EndToEndTests(unittest.TestCase):
             self.assertTrue((output / "periods.csv").exists())
             with (output / "periods.csv").open(newline="", encoding="utf-8") as handle:
                 periods = list(csv.DictReader(handle))
+            self.assertIn("execution_close", periods[0])
+            self.assertIn("period_end_close", periods[0])
+            for period in periods:
+                self.assertAlmostEqual(
+                    float(period["benchmark_return"]),
+                    float(period["period_end_close"]) / float(period["execution_close"]) - 1,
+                )
             self.assertIn("control_source_available_at", periods[0])
             self.assertIn("control_net_return", periods[0])
             self.assertIn("momentum_reference_close_at", periods[0])

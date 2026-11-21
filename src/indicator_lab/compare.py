@@ -16,7 +16,8 @@ from .provenance import sha256_file
 MATCHED_SETTINGS = ("source", "metric", "signal_policy", "momentum_policy", "history", "max_age_days", "momentum_lookback", "control_lag_sessions", "threshold",
                     "cost_bps", "test_start", "execution")
 REQUIRED_PERIOD_COLUMNS = {"symbol", "split", "decision_at", "executed_at",
-                           "session_date", "period_end", "period_end_session_date",
+                           "execution_close", "session_date", "period_end",
+                           "period_end_close", "period_end_session_date",
                            "score", "signal_observed_at", "signal_available_at",
                            "position", "gross_return", "trading_cost",
                            "net_return", "benchmark_return"}
@@ -288,8 +289,18 @@ def _load_report(directory: str | Path) -> dict:
                 net, benchmark = float(row["net_return"]), float(row["benchmark_return"])
                 gross, score = float(row["gross_return"]), float(row["score"])
                 position, trading_cost = int(row["position"]), float(row["trading_cost"])
-                if not all(isfinite(value) for value in (net, benchmark, gross, score)):
+                execution_close = float(row["execution_close"])
+                period_end_close = float(row["period_end_close"])
+                if not all(isfinite(value) for value in
+                           (net, benchmark, gross, score, execution_close, period_end_close)):
                     raise ValueError("strategy values and returns must be finite")
+                if execution_close <= 0 or period_end_close <= 0:
+                    raise ValueError("market closes must be positive")
+                if not isclose(benchmark, period_end_close / execution_close - 1.0,
+                               rel_tol=1e-10, abs_tol=1e-12):
+                    raise ValueError("benchmark return disagrees with market closes")
+                if rows and rows[-1]["period_end_close"] != execution_close:
+                    raise ValueError("market close changes across consecutive return periods")
                 if position not in (0, 1) or not isfinite(trading_cost) or trading_cost < 0:
                     raise ValueError("strategy position or trading cost is invalid")
                 observed_at, available_at = row["signal_observed_at"], row["signal_available_at"]
@@ -401,7 +412,9 @@ def _load_report(directory: str | Path) -> dict:
             except (TypeError, ValueError) as exc:
                 raise ValueError(f"{periods_path}:{line}: {exc}") from exc
             rows.append({"start": start, "end": end, "decision": decision,
-                         "execution": execution, "period_end": period_end, "net": net,
+                         "execution": execution, "execution_close": execution_close,
+                         "period_end": period_end, "period_end_close": period_end_close,
+                         "net": net,
                          "signal_observed": observed, "signal_available": available,
                          "position": position, "cost": trading_cost,
                          "benchmark": benchmark, "control_net": control_net,

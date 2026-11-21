@@ -41,9 +41,12 @@ hash-bound return ledger: each populated signal source must have been observed
 and available by its decision close; a missing source means cash even if the
 threshold is zero. It checks the recorded position against the score and
 threshold, then recomputes transition cost, gross return, and net return from
-the benchmark interval. This audits the reported rule arithmetic and timing;
-it does not independently rebuild each attention score from the original
-provider observations or prove the provider's historical availability claim.
+the benchmark interval. It recomputes each benchmark return from the recorded
+execution and period-end market closes, requires the close path to be
+continuous, and checks the final interval as well. This audits the reported
+rule arithmetic and timing; it does not independently rebuild each attention
+score from the original provider observations, verify the provider's adjusted
+price history, or prove the provider's historical availability claim.
 It also recomputes all/train/test performance metrics and position activity
 for the strategy, benchmark, and included baselines from the complete source
 period ledger. Edited or stale `summary.json` figures are rejected before
@@ -134,7 +137,7 @@ Reddit coverage, company mapping, costs, liquidity, corporate actions, and
 survivorship can all change the interpretation. Fix the rule before observing
 the Indian test set and document that decision separately.
 
-Reports made before the period-ledger digest, signal source timestamps,
-delayed-attention setting, or momentum policy was added need to be rerun
+Reports made before the period-ledger digest, market close trace, signal source
+timestamps, delayed-attention setting, or momentum policy was added need to be rerun
 before comparison. Generated reports are excluded from Git.
 

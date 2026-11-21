@@ -74,10 +74,16 @@ def write_report(
             or row.session_date != previous_row.period_end_session_date
         ):
             raise ValueError("return periods are not consecutive")
+        if previous_row is not None and row.execution_close != previous_row.period_end_close:
+            raise ValueError("market close changes across consecutive return periods")
         if not all(isfinite(value) for value in
                    (row.score, row.gross_return, row.trading_cost,
                     row.net_return, row.benchmark_return)):
             raise ValueError("strategy ledger contains nonfinite values")
+        expected_benchmark = row.period_end_close / row.execution_close - 1.0
+        if not isclose(row.benchmark_return, expected_benchmark,
+                       rel_tol=1e-10, abs_tol=1e-12):
+            raise ValueError("benchmark return disagrees with market closes")
         if row.signal_available_at is None and row.score != 0.0:
             raise ValueError("missing strategy signal must use a zero score placeholder")
         expected_position = (int(row.score >= threshold)
