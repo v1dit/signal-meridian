@@ -71,6 +71,12 @@ test set. A lagged score can still predict returns when attention persists, so
 this is a temporal diagnostic, not a formal null experiment, p-value, or proof
 of causal predictive power.
 
+Report creation and cross-market comparison require the control's source to
+be exactly the earlier return row's available strategy signal. They compare
+the copied score and availability time, then recompute the position, transition
+cost, and net return. A missing earlier signal holds cash; a recorded zero
+score remains a real source and is evaluated against the fixed threshold.
+
 ## Position activity
 
 Ordinary reports also show position activity for the attention strategy,

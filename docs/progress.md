@@ -101,11 +101,15 @@
 - Ordinary report creation recomputes momentum score, position, transition
   cost, and net return from its market close trace, keeping a real zero score
   distinct from a missing source.
+- Ordinary report creation and cross-market comparison bind each delayed
+  control source to the exact earlier strategy signal, including its score and
+  availability time. Report creation checks control position, transition cost,
+  and net return before publishing the dashboard.
 
 ## Next valuable work
 
-1. Recompute delayed-attention control score, position, transition cost, and
-   net return when writing an ordinary report, including missing-source rows.
+1. Recompute coverage status, observation counts, and measured-period age at
+   ordinary report creation before publishing its dashboard.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are

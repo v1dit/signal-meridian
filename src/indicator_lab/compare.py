@@ -299,12 +299,12 @@ def _load_report(directory: str | Path) -> dict:
                              or rows[-1]["end"] != start):
                     raise ValueError("return period end does not match next execution session")
                 net, benchmark = float(row["net_return"]), float(row["benchmark_return"])
-                gross, score = float(row["gross_return"]), float(row["score"])
+                gross, strategy_score = float(row["gross_return"]), float(row["score"])
                 position, trading_cost = int(row["position"]), float(row["trading_cost"])
                 execution_close = float(row["execution_close"])
                 period_end_close = float(row["period_end_close"])
                 if not all(isfinite(value) for value in
-                           (net, benchmark, gross, score, execution_close, period_end_close)):
+                           (net, benchmark, gross, strategy_score, execution_close, period_end_close)):
                     raise ValueError("strategy values and returns must be finite")
                 if execution_close <= 0 or period_end_close <= 0:
                     raise ValueError("market closes must be positive")
@@ -335,9 +335,9 @@ def _load_report(directory: str | Path) -> dict:
                     available = parse_timestamp(available_at)
                     if observed > available or available > decision:
                         raise ValueError("strategy uses a source unavailable at decision")
-                    expected_position = int(score >= summary["config"]["threshold"])
+                    expected_position = int(strategy_score >= summary["config"]["threshold"])
                 else:
-                    if score != 0.0:
+                    if strategy_score != 0.0:
                         raise ValueError("missing strategy signal has nonzero score")
                     expected_position = 0
                 expected_cost = abs(expected_position - previous_strategy_position) * summary["config"]["cost_bps"] / 10_000.0
@@ -419,22 +419,27 @@ def _load_report(directory: str | Path) -> dict:
                     score_text = row["control_score"]
                     if bool(source_at) != bool(available_at):
                         raise ValueError("delayed control source timestamps are incomplete")
-                    expected_source = (rows[len(rows) - control_lag]["decision"]
-                                       if len(rows) >= control_lag else None)
+                    earlier = rows[len(rows) - control_lag] if len(rows) >= control_lag else None
+                    expected_source = (earlier if earlier is not None
+                                       and earlier["signal_available"] is not None else None)
+                    if bool(source_at) != (expected_source is not None):
+                        raise ValueError("delayed control source presence disagrees with earlier signal")
                     if source_at:
                         source_decision = parse_timestamp(source_at)
                         source_available = parse_timestamp(available_at)
-                        if (source_decision != expected_source or source_available > source_decision
+                        if (source_decision != expected_source["decision"]
+                                or source_available != expected_source["signal_available"]
                                 or source_decision >= decision):
                             raise ValueError("delayed control source violates lag or availability")
                         score = float(score_text)
-                        if not isfinite(score):
-                            raise ValueError("delayed control score must be finite")
+                        if not isfinite(score) or score != expected_source["score"]:
+                            raise ValueError("delayed control score disagrees with earlier signal")
                         control_source_count += 1
-                    elif score_text:
+                    elif score_text != "":
                         raise ValueError("delayed control score has no source")
                     control_position = int(row["control_position"])
-                    expected_position = int(score >= summary["config"]["threshold"]) if source_at else 0
+                    expected_position = (int(expected_source["score"] >= summary["config"]["threshold"])
+                                         if expected_source is not None else 0)
                     if control_position not in (0, 1) or control_position != expected_position:
                         raise ValueError("delayed control position does not match source score")
                     control_cost = float(row["control_trading_cost"])
@@ -452,6 +457,7 @@ def _load_report(directory: str | Path) -> dict:
                          "execution": execution, "execution_close": execution_close,
                          "period_end": period_end, "period_end_close": period_end_close,
                          "net": net,
+                         "score": strategy_score,
                          "signal_observed": observed, "signal_available": available,
                          "position": position, "cost": trading_cost,
                          "benchmark": benchmark, "control_net": control_net,

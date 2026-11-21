@@ -612,6 +612,8 @@ class CompareTests(unittest.TestCase):
         for field, value, error in (
             ("control_source_decision_at", "2026-01-05T21:00:00+00:00", "lag or availability"),
             ("control_source_available_at", "2026-01-10T21:00:00+00:00", "lag or availability"),
+            ("control_source_available_at", "2026-01-03T21:00:00+00:00", "lag or availability"),
+            ("control_score", "3.0", "score disagrees"),
             ("control_net_return", "0.8", "cost or return"),
         ):
             with self.subTest(field=field):
@@ -631,6 +633,21 @@ class CompareTests(unittest.TestCase):
                 summary_path.write_text(json.dumps(summary))
                 with self.assertRaisesRegex(ValueError, error):
                     compare_reports(self.us, self.india, self.output)
+
+    def test_compares_delayed_control_with_missing_earlier_signals(self):
+        us_rows = make_rows("ABC", 5, [0.1, -0.02, 0.03],
+                            ["usable", "stale", "usable"])
+        india_rows = make_rows("XYZ", 6, [0.02, 0.04, -0.01],
+                               ["usable", "stale", "usable"])
+        us_path, india_path = self.us.parent / "missing-us", self.us.parent / "missing-india"
+        for rows, path in ((us_rows, us_path), (india_rows, india_path)):
+            write_report(rows, path, source="trends", metric="search_interest",
+                         test_start=date(2026, 1, 5), threshold=1.0, history=2,
+                         max_age_days=7, cost_bps=10, synthetic=True,
+                         control_rows=control_for(rows), control_lag_sessions=1)
+        json_path, _ = compare_reports(us_path, india_path, self.output)
+        result = json.loads(json_path.read_text())
+        self.assertEqual(result["markets"]["us"]["delayed_attention"]["periods"], 2)
 
     def test_rejects_tampered_or_unmatched_coverage_ledgers(self):
         self.write_sources(include_coverage=True)

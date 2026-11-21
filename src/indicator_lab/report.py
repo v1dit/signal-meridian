@@ -181,17 +181,43 @@ def write_report(
                or control["split"] != row.split
                for row, control in zip(rows, control_rows)):
             raise ValueError("delayed control does not align with report periods")
+        previous_control_position = 0
         for index, (row, control) in enumerate(zip(rows, control_rows)):
             source_at, available_at = control["source_decision_at"], control["source_available_at"]
             if bool(source_at) != bool(available_at):
                 raise ValueError("delayed control source timestamps must both be present or absent")
-            expected_at = (rows[index - control_lag_sessions].decision_at.isoformat()
-                           if index >= control_lag_sessions else None)
-            if source_at and source_at != expected_at:
-                raise ValueError("delayed control source does not match the specified lag")
+            earlier = rows[index - control_lag_sessions] if index >= control_lag_sessions else None
+            expected_source = (earlier if earlier is not None
+                               and earlier.signal_available_at is not None else None)
+            if bool(source_at) != (expected_source is not None):
+                raise ValueError("delayed control source presence disagrees with earlier signal")
             if source_at and (parse_timestamp(available_at) > parse_timestamp(source_at)
                               or parse_timestamp(source_at) >= row.decision_at):
                 raise ValueError("delayed control uses information after its source decision")
+            if expected_source is not None:
+                if (source_at != expected_source.decision_at.isoformat()
+                        or parse_timestamp(available_at) != expected_source.signal_available_at):
+                    raise ValueError("delayed control source does not match the specified lag or availability")
+                score = float(control["score"])
+                if not isfinite(score) or score != expected_source.score:
+                    raise ValueError("delayed control score disagrees with earlier signal")
+                expected_position = int(expected_source.score >= threshold)
+            else:
+                if control["score"] != "":
+                    raise ValueError("delayed control score has no source")
+                expected_position = 0
+            position = control["position"]
+            if type(position) is not int or position != expected_position:
+                raise ValueError("delayed control position disagrees with source score")
+            trading_cost = float(control["trading_cost"])
+            net_return = float(control["net_return"])
+            expected_cost = abs(position - previous_control_position) * cost_bps / 10_000.0
+            if (not isfinite(trading_cost) or not isfinite(net_return)
+                    or not isclose(trading_cost, expected_cost, rel_tol=1e-10, abs_tol=1e-12)
+                    or not isclose(net_return, position * row.benchmark_return - expected_cost,
+                                   rel_tol=1e-10, abs_tol=1e-12)):
+                raise ValueError("delayed control cost or return disagrees with market rule")
+            previous_control_position = position
     if coverage is not None:
         decisions = {item["decision_at"]: item for item in coverage["rows"]}
         if len(decisions) != len(coverage["rows"]):
