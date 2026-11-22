@@ -286,7 +286,8 @@ def main(argv: list[str] | None = None) -> int:
             kind = " (synthetic)" if result["synthetic"] else ""
             print(f"Verified {result['symbol']}{kind}: {result['periods']} return periods "
                   f"({result['test_periods']} test); "
-                  f"ledgers: {', '.join(result['verified_ledgers'])}")
+                  f"ledgers: {', '.join(result['verified_ledgers'])}; "
+                  f"dashboard: {'verified' if result['dashboard_verified'] else 'unbound'}")
             return 0
         if args.command == "coverage-verify":
             payload = verify_coverage_diagnostic(args.report)

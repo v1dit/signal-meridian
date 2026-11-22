@@ -355,8 +355,6 @@ def write_report(
         payload["coverage"] = {"definition": coverage["definition"],
                                "summary": coverage["summary"],
                                "ledger_sha256": write_coverage_csv(coverage, coverage_path)}
-    json_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-
     strategy = equity_curve(rows, "net_return")
     benchmark = equity_curve(rows, "benchmark_return")
     # Both curves share a scale; individual normalization would distort the comparison.
@@ -510,6 +508,8 @@ table {{ border-collapse:collapse;width:100%;font:13px ui-monospace,SFMono-Regul
 <section class="rule" style="margin-top:55px"><div class="section-head"><h2>Position activity</h2><div class="eyebrow">Matched executable return periods</div></div><div class="table-scroll"><table><thead><tr><th>Split</th><th>Rule</th><th>Long periods</th><th>Exposure</th><th>Entries</th><th>Exits</th><th>Changes</th><th>Charged cost (bp)</th></tr></thead><tbody>{''.join(activity_rows)}</tbody></table></div><p class="coverage-note">Exposure is the share of return periods held long. Entries and exits count position changes, including the transition from the train period into the test period. Charged cost sums per-period basis-point charges; it is not compounded return drag. Buy and hold is always long and has no charged trading costs in this report.</p></section>
 <section class="rule" style="margin-top:55px"><div class="section-head"><h2>Recent periods</h2><div class="eyebrow">Last 12 executable intervals</div></div><div class="table-scroll"><table><thead><tr><th>Executed</th><th>Split</th><th>Position</th><th>Score</th><th>Net return</th><th>Benchmark</th></tr></thead><tbody>{recent_rows}</tbody></table></div></section>
 <footer><span>Indicator Lab · reproducible local report</span><span>Summary JSON and full period CSV accompany this page.</span></footer></div></body></html>""", encoding="utf-8")
+    payload["dashboard_sha256"] = sha256_file(html_path)
+    json_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     return tuple(path for path in (json_path, csv_path, html_path, coverage_path,
                                    market_path, observation_path)
                  if path is not None)

@@ -114,7 +114,12 @@ since those claims were written.
 ## Return ledger
 
 An ordinary report writes `periods.csv`, with its SHA-256 digest in
-`summary.json`. Each strategy return row records the signal's measured-period
+`summary.json`. The same summary binds the generated `index.html` dashboard
+by SHA-256, so `report-verify` detects a replaced or stale page. Older reports
+without this digest can still have their machine-readable ledgers audited, but
+the verifier labels their dashboard `unbound`. The digest checks local file
+consistency; it does not authenticate the data provider or prove when the
+report was created. Each strategy return row records the signal's measured-period
 `signal_observed_at` and first usable `signal_available_at`. Both are empty
 when the decision has no usable signal. In that case `score` is a zero
 placeholder and the strategy holds cash, even when the rule threshold is zero.

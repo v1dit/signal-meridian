@@ -34,8 +34,10 @@ open reports/generated/index.html
 market-close, and normalized observation ledgers when present. It recomputes
 the strategy, available baselines, summary metrics, and position activity. It
 reads without changing the report or requiring the original source files. It
-checks internal consistency, not whether a provider supplied authentic data or timestamps;
-the rendered HTML and original provider files are outside this audit.
+also checks the HTML dashboard against its digest in `summary.json`; older
+reports without that digest display `dashboard: unbound`. This audit checks
+internal consistency, not whether a provider supplied authentic data or
+timestamps. It does not reread the original provider files.
 
 Run on your own exports:
 

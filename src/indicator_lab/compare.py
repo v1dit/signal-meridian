@@ -539,6 +539,8 @@ def _load_report(directory: str | Path) -> dict:
             "periods_sha256": expected_hash, "coverage": coverage,
             "coverage_sha256": coverage_hash, "control": control_metadata,
             "momentum": momentum_metadata,
+            "dashboard_bound": "dashboard_sha256" in summary,
+            "dashboard_sha256": summary.get("dashboard_sha256"),
             "market_trace_sha256": (summary["market_trace"]["ledger_sha256"]
                                     if market_trace is not None else None),
             "observation_trace_sha256": (observation_metadata["ledger_sha256"]
@@ -548,6 +550,15 @@ def _load_report(directory: str | Path) -> dict:
 def verify_report(directory: str | Path) -> dict:
     """Audit one ordinary report's machine-readable ledgers without another market."""
     report = _load_report(directory)
+    if report["dashboard_bound"]:
+        dashboard = Path(directory) / "index.html"
+        try:
+            actual_hash = sha256_file(dashboard)
+        except FileNotFoundError as exc:
+            raise ValueError(f"{dashboard}: dashboard is missing") from exc
+        if (not isinstance(report["dashboard_sha256"], str)
+                or actual_hash != report["dashboard_sha256"]):
+            raise ValueError(f"{dashboard}: dashboard hash mismatch")
     ledgers = ["periods"]
     for name, present in (
         ("coverage", report["coverage"] is not None),
@@ -561,6 +572,7 @@ def verify_report(directory: str | Path) -> dict:
             "test_periods": len(report["test_rows"]),
             "synthetic": report["config"]["synthetic"],
             "verified_ledgers": ledgers,
+            "dashboard_verified": report["dashboard_bound"],
             "momentum": report["momentum"] is not None,
             "delayed_attention": report["control"] is not None}
 

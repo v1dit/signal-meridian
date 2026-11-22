@@ -130,11 +130,14 @@
   second market or raw source files, reusing the cross-market audit of return,
   coverage, market-close, and normalized observation ledgers, baselines,
   performance metrics, and position activity.
+- Ordinary report summaries bind the generated HTML dashboard by SHA-256.
+  `report-verify` checks it for missing or changed bytes and labels older
+  reports without a dashboard digest as unbound.
 
 ## Next valuable work
 
-1. Bind ordinary dashboard HTML to the verified report metadata so a saved
-   report check can also detect a replaced or stale rendered dashboard.
+1. Bind standalone coverage diagnostic HTML to its metadata and extend the
+   coverage verifier to detect a replaced or stale rendered dashboard.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are
