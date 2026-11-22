@@ -119,7 +119,11 @@ by SHA-256, so `report-verify` detects a replaced or stale page. Older reports
 without this digest can still have their machine-readable ledgers audited, but
 the verifier labels their dashboard `unbound`. The digest checks local file
 consistency; it does not authenticate the data provider or prove when the
-report was created. Each strategy return row records the signal's measured-period
+report was created. With all four imported source paths, `report-verify` also
+checks the manifest's exact CSV hashes and rebuilds the report in a temporary
+directory, comparing its saved artifacts byte for byte. This does not
+authenticate the provider's claims or establish when outcomes were first
+examined. Each strategy return row records the signal's measured-period
 `signal_observed_at` and first usable `signal_available_at`. Both are empty
 when the decision has no usable signal. In that case `score` is a zero
 placeholder and the strategy holds cash, even when the rule threshold is zero.

@@ -2,19 +2,25 @@
 
 import csv
 import json
+import tempfile
 from datetime import date, timedelta
 from html import escape
 from math import isclose, isfinite
 from pathlib import Path
 
-from .baselines import MOMENTUM_POLICY
-from .coverage import STATUSES
-from .io import parse_timestamp
+from .backtest import run_backtest
+from .baselines import MOMENTUM_POLICY, aligned_momentum_ledger
+from .calendar import load_calendar, validate_market_calendar
+from .controls import delayed_attention_control
+from .coverage import STATUSES, analyze_coverage
+from .io import load_market, load_observations, parse_timestamp
 from .market_trace import load_market_trace
 from .observation_trace import (audit_coverage_against_trace,
                                 audit_signals_against_trace, load_observation_trace)
 from .metrics import position_activity, series_metrics
-from .provenance import sha256_file
+from .provenance import load_manifest, sha256_file
+from .report import write_report
+from .signals import build_spike_signals
 
 MATCHED_SETTINGS = ("source", "metric", "signal_policy", "momentum_policy", "history", "max_age_days", "momentum_lookback", "control_lag_sessions", "threshold",
                     "cost_bps", "test_start", "execution")
@@ -535,6 +541,7 @@ def _load_report(directory: str | Path) -> dict:
     if not _matches_numeric_tree(summary.get("activity"), expected_activity):
         raise ValueError(f"{directory}: source report activity disagrees with period ledger")
     return {"config": summary["config"], "provenance": summary.get("provenance"),
+            "experiment_spec": summary.get("experiment_spec"),
             "rows": rows, "test_rows": test_rows, "summary_sha256": sha256_file(summary_path),
             "periods_sha256": expected_hash, "coverage": coverage,
             "coverage_sha256": coverage_hash, "control": control_metadata,
@@ -547,8 +554,15 @@ def _load_report(directory: str | Path) -> dict:
                                           if observation_trace is not None else None)}
 
 
-def verify_report(directory: str | Path) -> dict:
-    """Audit one ordinary report's machine-readable ledgers without another market."""
+def verify_report(
+    directory: str | Path, *,
+    market_path: str | Path | None = None,
+    observations_path: str | Path | None = None,
+    calendar_path: str | Path | None = None,
+    manifest_path: str | Path | None = None,
+) -> dict:
+    """Audit one report; optionally replay exact hash-bound imported inputs."""
+    directory = Path(directory)
     report = _load_report(directory)
     if report["dashboard_bound"]:
         dashboard = Path(directory) / "index.html"
@@ -567,12 +581,78 @@ def verify_report(directory: str | Path) -> dict:
     ):
         if present:
             ledgers.append(name)
+    source_paths = (market_path, observations_path, calendar_path, manifest_path)
+    if any(path is not None for path in source_paths) and not all(
+            path is not None for path in source_paths):
+        raise ValueError("source replay requires market, observations, calendar, and manifest")
+    source_replayed = all(path is not None for path in source_paths)
+    if source_replayed:
+        if report["config"]["synthetic"]:
+            raise ValueError("source replay with a manifest requires an imported-data report")
+        manifest = load_manifest(
+            manifest_path, market_path=market_path,
+            observations_path=observations_path, calendar_path=calendar_path,
+        )
+        if manifest != report["provenance"]:
+            raise ValueError(f"{directory}: source manifest differs from report provenance")
+        config = report["config"]
+        bars = load_market(market_path)
+        observations = load_observations(observations_path)
+        sessions = load_calendar(
+            calendar_path, exchange=manifest["calendar"]["exchange"],
+            timezone=manifest["calendar"]["timezone"],
+        )
+        session_dates = validate_market_calendar(
+            bars, sessions, symbol=config["symbol"])
+        test_start = date.fromisoformat(config["test_start"])
+        signals = build_spike_signals(
+            bars, observations, symbol=config["symbol"], source=config["source"],
+            metric=config["metric"], history=config["history"],
+            max_age_days=config["max_age_days"],
+        )
+        coverage = analyze_coverage(
+            bars, observations, signals, symbol=config["symbol"],
+            source=config["source"], metric=config["metric"],
+            history=config["history"], max_age_days=config["max_age_days"],
+            test_start=test_start, session_dates=session_dates,
+        )
+        rows = run_backtest(
+            bars, signals, symbol=config["symbol"], test_start=test_start,
+            threshold=config["threshold"], cost_bps=config["cost_bps"],
+            session_dates=session_dates,
+        )
+        lookback = config["momentum_lookback"]
+        momentum_rows = (aligned_momentum_ledger(
+            bars, rows, symbol=config["symbol"], lookback=lookback,
+            cost_bps=config["cost_bps"], session_dates=session_dates,
+        ) if lookback is not None else None)
+        lag = config["control_lag_sessions"]
+        control_rows = (delayed_attention_control(
+            rows, signals, lag_sessions=lag, threshold=config["threshold"],
+            cost_bps=config["cost_bps"],
+        ) if lag is not None else None)
+        with tempfile.TemporaryDirectory(prefix="indicator-lab-report-verify-") as temporary:
+            regenerated = write_report(
+                rows, temporary, source=config["source"], metric=config["metric"],
+                test_start=test_start, threshold=config["threshold"],
+                history=config["history"], max_age_days=config["max_age_days"],
+                cost_bps=config["cost_bps"], provenance=manifest,
+                momentum_rows=momentum_rows, momentum_lookback=lookback,
+                market_bars=bars, observations=observations,
+                control_rows=control_rows, control_lag_sessions=lag,
+                coverage=coverage, experiment_spec=report["experiment_spec"],
+            )
+            for expected in regenerated:
+                saved = directory / expected.name
+                if not saved.is_file() or sha256_file(saved) != sha256_file(expected):
+                    raise ValueError(f"{saved}: saved report disagrees with source replay")
     return {"symbol": report["config"]["symbol"],
             "periods": len(report["rows"]),
             "test_periods": len(report["test_rows"]),
             "synthetic": report["config"]["synthetic"],
             "verified_ledgers": ledgers,
             "dashboard_verified": report["dashboard_bound"],
+            "source_replayed": source_replayed,
             "momentum": report["momentum"] is not None,
             "delayed_attention": report["control"] is not None}
 

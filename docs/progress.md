@@ -154,12 +154,15 @@
 - Optional four-file source replay also checks a sensitivity report against
   its imported manifest hashes and recalculates every grid cell, common
   return window, benchmark, and breadth count.
+- Optional four-file source replay rebuilds an ordinary report in temporary
+  storage from its imported manifest-bound inputs, then checks the saved
+  summary, return ledger, baselines, source traces, coverage, and dashboard
+  byte for byte without modifying the source report.
 
 ## Next valuable work
 
-1. Add optional source-file replay to ordinary report verification, rebuilding
-   point-in-time signals, baselines, and return periods from hash-bound
-   imported inputs.
+1. Add optional source-file replay to standalone coverage verification so
+   no-signal diagnostics can be checked against the original imported inputs.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are

@@ -37,7 +37,9 @@ reads without changing the report or requiring the original source files. It
 also checks the HTML dashboard against its digest in `summary.json`; older
 reports without that digest display `dashboard: unbound`. This audit checks
 internal consistency, not whether a provider supplied authentic data or
-timestamps. It does not reread the original provider files.
+timestamps. If the original imported files are available, supply all four
+source paths to replay the report from manifest-bound inputs in a temporary
+directory. Source replay still cannot authenticate the provider's claims.
 
 Run on your own exports:
 
@@ -48,6 +50,11 @@ PYTHONPATH=src python3 -m indicator_lab.cli run \
   --manifest data/raw/manifest.json \
   --symbol AAPL --source trends --metric search_interest \
   --test-start 2025-01-01
+
+PYTHONPATH=src python3 -m indicator_lab.cli report-verify \
+  --report reports/generated \
+  --market data/raw/market.csv --observations data/raw/observations.csv \
+  --calendar data/raw/calendar.csv --manifest data/raw/manifest.json
 ```
 
 `market.csv` needs `symbol,close_at,close`. `observations.csv` needs

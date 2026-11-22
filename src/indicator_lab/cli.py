@@ -166,8 +166,12 @@ def main(argv: list[str] | None = None) -> int:
     compare_verify.add_argument("--us", type=Path, required=True, help="US report directory")
     compare_verify.add_argument("--india", type=Path, required=True, help="India report directory")
     report_verify = commands.add_parser(
-        "report-verify", help="check one saved ordinary report without source files")
+        "report-verify", help="audit one saved report; optionally replay source files")
     report_verify.add_argument("--report", type=Path, required=True)
+    report_verify.add_argument("--market", type=Path)
+    report_verify.add_argument("--observations", type=Path)
+    report_verify.add_argument("--calendar", type=Path)
+    report_verify.add_argument("--manifest", type=Path)
     walk = commands.add_parser("walk-forward", help="past-only threshold selection on imported data")
     walk.add_argument("--market", type=Path, required=True)
     walk.add_argument("--observations", type=Path, required=True)
@@ -309,12 +313,17 @@ def main(argv: list[str] | None = None) -> int:
                   f"{'verified' if result['dashboard_verified'] else 'unbound'}")
             return 0
         if args.command == "report-verify":
-            result = verify_report(args.report)
+            result = verify_report(
+                args.report, market_path=args.market,
+                observations_path=args.observations,
+                calendar_path=args.calendar, manifest_path=args.manifest,
+            )
             kind = " (synthetic)" if result["synthetic"] else ""
             print(f"Verified {result['symbol']}{kind}: {result['periods']} return periods "
                   f"({result['test_periods']} test); "
                   f"ledgers: {', '.join(result['verified_ledgers'])}; "
-                  f"dashboard: {'verified' if result['dashboard_verified'] else 'unbound'}")
+                  f"dashboard: {'verified' if result['dashboard_verified'] else 'unbound'}; "
+                  f"sources: {'replayed' if result['source_replayed'] else 'not checked'}")
             return 0
         if args.command == "coverage-verify":
             payload = verify_coverage_diagnostic(args.report)

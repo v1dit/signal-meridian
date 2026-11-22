@@ -8,6 +8,7 @@ from datetime import date
 from pathlib import Path
 
 from indicator_lab.cli import main
+from indicator_lab.compare import verify_report
 from indicator_lab.io import parse_timestamp
 from indicator_lab.protocol import create_run_spec, run_settings, verify_run_spec
 from indicator_lab.provenance import load_manifest, sha256_file
@@ -113,6 +114,46 @@ class ProvenanceTests(unittest.TestCase):
         self.assertEqual(summary["provenance"], self.manifest)
         self.assertFalse(summary["config"]["synthetic"])
         self.assertIn("Example adjusted-price export", (self.output / "index.html").read_text())
+        before = {path.name: sha256_file(path) for path in self.output.iterdir()}
+        replayed = verify_report(
+            self.output, market_path=self.market, observations_path=self.observations,
+            calendar_path=self.calendar, manifest_path=self.manifest_path,
+        )
+        self.assertTrue(replayed["source_replayed"])
+        with contextlib.redirect_stdout(io.StringIO()) as text:
+            self.assertEqual(main([
+                "report-verify", "--report", str(self.output),
+                "--market", str(self.market), "--observations", str(self.observations),
+                "--calendar", str(self.calendar), "--manifest", str(self.manifest_path),
+            ]), 0)
+        self.assertIn("sources: replayed", text.getvalue())
+        self.assertEqual(before, {path.name: sha256_file(path)
+                                  for path in self.output.iterdir()})
+
+    def test_report_replay_rejects_provenance_drift_and_changed_source_bytes(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main([
+                "run", "--market", str(self.market),
+                "--observations", str(self.observations),
+                "--calendar", str(self.calendar), "--manifest", str(self.manifest_path),
+                "--symbol", "ABC", "--source", "trends", "--metric", "interest",
+                "--history", "2", "--test-start", "2026-01-10",
+                "--out", str(self.output),
+            ]), 0)
+        options = dict(market_path=self.market, observations_path=self.observations,
+                       calendar_path=self.calendar, manifest_path=self.manifest_path)
+        summary_path = self.output / "summary.json"
+        summary = json.loads(summary_path.read_text())
+        summary["provenance"]["market"]["provider"] = "Different provider"
+        summary_path.write_text(json.dumps(summary))
+        self.assertFalse(verify_report(self.output)["source_replayed"])
+        with self.assertRaisesRegex(ValueError, "source manifest differs"):
+            verify_report(self.output, **options)
+        summary["provenance"]["market"]["provider"] = self.manifest["market"]["provider"]
+        summary_path.write_text(json.dumps(summary))
+        self.market.write_text(self.market.read_text() + "\n")
+        with self.assertRaisesRegex(ValueError, "SHA-256 does not match manifest"):
+            verify_report(self.output, **options)
 
     def test_walk_forward_imported_path_uses_same_provenance_checks(self):
         self.manifest["market"]["provider"] = "Example <script>alert(1)</script> export"
@@ -314,6 +355,10 @@ class ProvenanceTests(unittest.TestCase):
         self.assertEqual(report["experiment_spec"]["sha256"], sha256_file(spec_path))
         self.assertEqual(report["experiment_spec"]["payload"], spec)
         self.assertIn("Experiment spec SHA-256", (self.output / "index.html").read_text())
+        self.assertTrue(verify_report(
+            self.output, market_path=self.market, observations_path=self.observations,
+            calendar_path=self.calendar, manifest_path=self.manifest_path,
+        )["source_replayed"])
 
     def test_run_spec_rejects_changed_settings_before_output(self):
         spec_path = self.manifest_path.with_name("experiment-spec.json")

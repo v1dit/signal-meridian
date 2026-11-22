@@ -36,6 +36,8 @@ class ReportVerifierTests(unittest.TestCase):
             self.assertIn("return periods", output.getvalue())
             self.assertIn("dashboard: verified", output.getvalue())
             self.assertEqual(before, {path.name: sha256_file(path) for path in report.iterdir()})
+            with self.assertRaisesRegex(ValueError, "requires market, observations"):
+                verify_report(report, market_path=Path(root) / "data" / "market.csv")
 
     def test_rejects_replaced_or_missing_dashboard(self):
         with tempfile.TemporaryDirectory() as root:
