@@ -2,18 +2,28 @@
 
 import csv
 import json
+import tempfile
 from datetime import date
 from pathlib import Path
 
-from .coverage import COVERAGE_FIELDS, validate_coverage_result
-from .io import parse_timestamp
+from .calendar import load_calendar, validate_market_calendar
+from .coverage import (COVERAGE_FIELDS, analyze_coverage,
+                       validate_coverage_result, write_coverage_diagnostic)
+from .io import load_market, load_observations, parse_timestamp
 from .observation_trace import audit_coverage_against_trace, load_observation_trace
-from .provenance import sha256_file
-from .signals import SIGNAL_POLICY
+from .provenance import load_manifest, sha256_file
+from .signals import SIGNAL_POLICY, build_spike_signals
 
 
-def verify_coverage_diagnostic(directory: str | Path) -> dict:
-    """Check hashes, timing, counts, and summaries without provider files."""
+def verify_coverage_diagnostic(
+    directory: str | Path,
+    *,
+    market_path: str | Path | None = None,
+    observations_path: str | Path | None = None,
+    calendar_path: str | Path | None = None,
+    manifest_path: str | Path | None = None,
+) -> dict:
+    """Check saved artifacts, optionally replaying manifest-bound inputs."""
     directory = Path(directory)
     json_path = directory / "coverage.json"
     payload = json.loads(json_path.read_text(encoding="utf-8"))
@@ -80,4 +90,46 @@ def verify_coverage_diagnostic(directory: str | Path) -> dict:
         if (not isinstance(payload["dashboard_sha256"], str)
                 or actual_hash != payload["dashboard_sha256"]):
             raise ValueError(f"{dashboard_path}: dashboard hash mismatch")
+    source_paths = (market_path, observations_path, calendar_path, manifest_path)
+    if any(path is not None for path in source_paths) and not all(
+            path is not None for path in source_paths):
+        raise ValueError("source replay requires market, observations, calendar, and manifest")
+    if all(path is not None for path in source_paths):
+        if payload["synthetic"]:
+            raise ValueError("source replay with a manifest requires an imported-data report")
+        manifest = load_manifest(
+            manifest_path, market_path=market_path,
+            observations_path=observations_path, calendar_path=calendar_path,
+        )
+        if manifest != payload["provenance"]:
+            raise ValueError(f"{directory}: source manifest differs from report provenance")
+        bars = load_market(market_path)
+        observations = load_observations(observations_path)
+        sessions = load_calendar(
+            calendar_path, exchange=manifest["calendar"]["exchange"],
+            timezone=manifest["calendar"]["timezone"],
+        )
+        session_dates = validate_market_calendar(bars, sessions, symbol=config["symbol"])
+        signals = build_spike_signals(
+            bars, observations, symbol=config["symbol"], source=config["source"],
+            metric=config["metric"], history=config["history"],
+            max_age_days=config["max_age_days"],
+        )
+        result = analyze_coverage(
+            bars, observations, signals, symbol=config["symbol"],
+            source=config["source"], metric=config["metric"],
+            history=config["history"], max_age_days=config["max_age_days"],
+            test_start=test_start, session_dates=session_dates,
+        )
+        with tempfile.TemporaryDirectory(prefix="indicator-lab-coverage-verify-") as temporary:
+            regenerated = write_coverage_diagnostic(
+                result, temporary, symbol=config["symbol"], source=config["source"],
+                metric=config["metric"], history=config["history"],
+                max_age_days=config["max_age_days"], test_start=test_start,
+                provenance=manifest, observations=observations,
+            )
+            for expected in regenerated:
+                saved = directory / expected.name
+                if not saved.is_file() or sha256_file(saved) != sha256_file(expected):
+                    raise ValueError(f"{saved}: saved diagnostic disagrees with source replay")
     return payload

@@ -9,6 +9,7 @@ from pathlib import Path
 
 from indicator_lab.cli import main
 from indicator_lab.compare import verify_report
+from indicator_lab.coverage_verify import verify_coverage_diagnostic
 from indicator_lab.io import parse_timestamp
 from indicator_lab.protocol import create_run_spec, run_settings, verify_run_spec
 from indicator_lab.provenance import load_manifest, sha256_file
@@ -318,6 +319,61 @@ class ProvenanceTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as verification:
             self.assertEqual(main(["coverage-verify", "--report", str(self.output)]), 0)
         self.assertIn("0 source observations", verification.getvalue())
+        before = {path.name: sha256_file(path) for path in self.output.iterdir()}
+        with contextlib.redirect_stdout(io.StringIO()) as verification:
+            self.assertEqual(main([
+                "coverage-verify", "--report", str(self.output),
+                "--market", str(self.market), "--observations", str(self.observations),
+                "--calendar", str(self.calendar), "--manifest", str(self.manifest_path),
+            ]), 0)
+        self.assertIn("sources: replayed", verification.getvalue())
+        self.assertEqual(before, {path.name: sha256_file(path)
+                                  for path in self.output.iterdir()})
+
+    def test_coverage_replay_checks_source_values_and_input_hashes(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main([
+                "coverage", "--market", str(self.market),
+                "--observations", str(self.observations),
+                "--calendar", str(self.calendar), "--manifest", str(self.manifest_path),
+                "--symbol", "ABC", "--source", "trends", "--metric", "interest",
+                "--history", "2", "--test-start", "2026-01-10",
+                "--out", str(self.output),
+            ]), 0)
+        options = dict(market_path=self.market, observations_path=self.observations,
+                       calendar_path=self.calendar, manifest_path=self.manifest_path)
+        self.assertGreater(verify_coverage_diagnostic(
+            self.output, **options)["summary"]["all"]["statuses"]["usable"], 0)
+        trace_path = self.output / "observations_trace.csv"
+        original_trace = trace_path.read_bytes()
+        with trace_path.open(newline="", encoding="utf-8") as handle:
+            reader = csv.DictReader(handle)
+            fields, rows = reader.fieldnames, list(reader)
+        rows[0]["value"] = "999"
+        with trace_path.open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=fields)
+            writer.writeheader()
+            writer.writerows(rows)
+        metadata_path = self.output / "coverage.json"
+        original_metadata = metadata_path.read_text()
+        payload = json.loads(original_metadata)
+        payload["observation_trace"]["ledger_sha256"] = sha256_file(trace_path)
+        metadata_path.write_text(json.dumps(payload))
+        verify_coverage_diagnostic(self.output)
+        with self.assertRaisesRegex(ValueError, "saved diagnostic disagrees with source replay"):
+            verify_coverage_diagnostic(self.output, **options)
+        trace_path.write_bytes(original_trace)
+        metadata_path.write_text(original_metadata)
+        payload = json.loads(original_metadata)
+        payload["provenance"]["observations"]["provider"] = "Changed provider claim"
+        metadata_path.write_text(json.dumps(payload))
+        verify_coverage_diagnostic(self.output)
+        with self.assertRaisesRegex(ValueError, "source manifest differs from report provenance"):
+            verify_coverage_diagnostic(self.output, **options)
+        metadata_path.write_text(original_metadata)
+        self.observations.write_text(self.observations.read_text() + "\n")
+        with self.assertRaisesRegex(ValueError, "SHA-256 does not match manifest"):
+            verify_coverage_diagnostic(self.output, **options)
 
     def test_run_spec_is_written_before_report_and_bound_to_settings(self):
         spec_path = self.manifest_path.with_name("experiment-spec.json")

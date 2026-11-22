@@ -26,6 +26,15 @@ PYTHONPATH=src python3 -m indicator_lab.cli coverage-verify \
   --report reports/generated/coverage
 ```
 
+If the four imported inputs are still available, replay the diagnostic:
+
+```sh
+PYTHONPATH=src python3 -m indicator_lab.cli coverage-verify \
+  --report reports/generated/coverage \
+  --market data/raw/market.csv --observations data/raw/observations.csv \
+  --calendar data/raw/calendar.csv --manifest data/raw/manifest.json
+```
+
 The verifier reads without changing the report. It checks both CSV hashes,
 their schemas and time bounds, the coverage classification and all/train/test
 totals, and each decision's count and newest measured period against the
@@ -34,6 +43,12 @@ in `coverage.json`; older reports without a digest display `dashboard: unbound`.
 A successful check establishes internal consistency of these local artifacts;
 it cannot establish that a provider's data or availability timestamps were
 authentic.
+With all four source paths, it first checks the manifest's exact CSV hashes
+and that the saved provenance matches the manifest. It then rebuilds the
+diagnostic in temporary storage and compares every saved file byte for byte,
+including the source trace and dashboard. This also works for a header-only
+observation input. Source replay requires an imported-data report; it cannot
+authenticate the provider's timestamp, adjusted-price, or completeness claims.
 
 `coverage-demo` uses deterministic synthetic inputs and needs no credentials.
 The standalone command writes `coverage.json`, `coverage.csv`, a normalized

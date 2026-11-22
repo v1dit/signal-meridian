@@ -232,8 +232,12 @@ def main(argv: list[str] | None = None) -> int:
     coverage_demo.add_argument("--data-dir", type=Path, default=Path("data/processed/demo"))
     _add_coverage_options(coverage_demo)
     coverage_verify = commands.add_parser(
-        "coverage-verify", help="check a saved coverage-only report without source files")
+        "coverage-verify", help="check a saved coverage-only report; optionally replay source files")
     coverage_verify.add_argument("--report", type=Path, required=True)
+    coverage_verify.add_argument("--market", type=Path)
+    coverage_verify.add_argument("--observations", type=Path)
+    coverage_verify.add_argument("--calendar", type=Path)
+    coverage_verify.add_argument("--manifest", type=Path)
     args = parser.parse_args(argv)
     try:
         if args.command == "spec-create":
@@ -326,10 +330,15 @@ def main(argv: list[str] | None = None) -> int:
                   f"sources: {'replayed' if result['source_replayed'] else 'not checked'}")
             return 0
         if args.command == "coverage-verify":
-            payload = verify_coverage_diagnostic(args.report)
+            payload = verify_coverage_diagnostic(
+                args.report, market_path=args.market,
+                observations_path=args.observations,
+                calendar_path=args.calendar, manifest_path=args.manifest,
+            )
             print(f"Verified {payload['summary']['all']['decisions']} coverage decisions and "
                   f"{payload['observation_trace']['observations']} source observations; "
                   f"dashboard: {'verified' if 'dashboard_sha256' in payload else 'unbound'}; "
+                  f"sources: {'replayed' if args.manifest is not None else 'not checked'}; "
                   "no backtest performed")
             return 0
         if args.command == "sensitivity-verify":

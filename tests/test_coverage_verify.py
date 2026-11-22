@@ -41,10 +41,24 @@ class CoverageVerifierTests(unittest.TestCase):
                 self.assertEqual(main(["coverage-verify", "--report", str(report)]), 0)
             self.assertIn("0 source observations", output.getvalue())
             self.assertIn("dashboard: verified", output.getvalue())
+            self.assertIn("sources: not checked", output.getvalue())
             self.assertEqual(verify_coverage_diagnostic(report)["summary"]["all"]["decisions"], 3)
             payload = json.loads((report / "coverage.json").read_text())
             self.assertEqual(payload["dashboard_sha256"], sha256_file(report / "index.html"))
             self.assertEqual(before, {path.name: sha256_file(path) for path in report.iterdir()})
+
+    def test_replay_requires_all_sources_and_imported_report(self):
+        with tempfile.TemporaryDirectory() as root:
+            report = Path(root) / "report"
+            self.write_report(report, with_observation=False)
+            with self.assertRaisesRegex(ValueError, "requires market, observations, calendar, and manifest"):
+                verify_coverage_diagnostic(report, market_path=Path(root) / "market.csv")
+            source = Path(root) / "source.csv"
+            with self.assertRaisesRegex(ValueError, "requires an imported-data report"):
+                verify_coverage_diagnostic(
+                    report, market_path=source, observations_path=source,
+                    calendar_path=source, manifest_path=source,
+                )
 
     def test_rejects_replaced_or_missing_dashboard(self):
         with tempfile.TemporaryDirectory() as root:
