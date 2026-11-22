@@ -71,4 +71,13 @@ def verify_coverage_diagnostic(directory: str | Path) -> dict:
          parse_timestamp(row["latest_available_at"]) if row["latest_available_at"] else None)
         for row in rows
     ])
+    if "dashboard_sha256" in payload:
+        dashboard_path = directory / "index.html"
+        try:
+            actual_hash = sha256_file(dashboard_path)
+        except FileNotFoundError as exc:
+            raise ValueError(f"{dashboard_path}: dashboard is missing") from exc
+        if (not isinstance(payload["dashboard_sha256"], str)
+                or actual_hash != payload["dashboard_sha256"]):
+            raise ValueError(f"{dashboard_path}: dashboard hash mismatch")
     return payload

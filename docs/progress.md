@@ -133,11 +133,14 @@
 - Ordinary report summaries bind the generated HTML dashboard by SHA-256.
   `report-verify` checks it for missing or changed bytes and labels older
   reports without a dashboard digest as unbound.
+- Standalone coverage metadata also binds its HTML dashboard by SHA-256.
+  `coverage-verify` detects a missing or changed page while allowing older
+  reports to identify the page as unbound.
 
 ## Next valuable work
 
-1. Bind standalone coverage diagnostic HTML to its metadata and extend the
-   coverage verifier to detect a replaced or stale rendered dashboard.
+1. Add read-only integrity verification for a saved cross-market comparison,
+   including its source report hashes and rendered dashboard.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are

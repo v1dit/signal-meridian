@@ -257,8 +257,6 @@ def write_coverage_diagnostic(
         "synthetic": synthetic,
         "backtest_performed": False,
     }
-    json_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-
     tables = []
     for split in ("train", "test"):
         item = result["summary"][split]
@@ -307,5 +305,7 @@ th {{ color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:
 <p class="note">Source: {provider}. History: {history} prior observations; freshness limit: {max_age_days} days. The split begins with the execution session on {test_start.isoformat()}. An absent row in the supplied capture does not establish zero platform activity.</p></section>
 <section class="rule"><h2>Recent decisions</h2><div class="scroll"><table><thead><tr><th>Execution session</th><th>Split</th><th>Status</th><th>Available rows</th><th>Latest available at</th></tr></thead><tbody>{recent}</tbody></table></div></section>
 <footer>Indicator Lab · full decision ledger and source hashes accompany this page.</footer></main></body></html>""", encoding="utf-8")
+    payload["dashboard_sha256"] = sha256_file(html_path)
+    json_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     return tuple(path for path in (json_path, csv_path, html_path, trace_path)
                  if path is not None)

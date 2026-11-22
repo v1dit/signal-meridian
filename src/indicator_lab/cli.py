@@ -293,6 +293,7 @@ def main(argv: list[str] | None = None) -> int:
             payload = verify_coverage_diagnostic(args.report)
             print(f"Verified {payload['summary']['all']['decisions']} coverage decisions and "
                   f"{payload['observation_trace']['observations']} source observations; "
+                  f"dashboard: {'verified' if 'dashboard_sha256' in payload else 'unbound'}; "
                   "no backtest performed")
             return 0
         if args.command in {"coverage", "coverage-demo"}:

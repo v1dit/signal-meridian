@@ -40,8 +40,35 @@ class CoverageVerifierTests(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()) as output:
                 self.assertEqual(main(["coverage-verify", "--report", str(report)]), 0)
             self.assertIn("0 source observations", output.getvalue())
+            self.assertIn("dashboard: verified", output.getvalue())
             self.assertEqual(verify_coverage_diagnostic(report)["summary"]["all"]["decisions"], 3)
+            payload = json.loads((report / "coverage.json").read_text())
+            self.assertEqual(payload["dashboard_sha256"], sha256_file(report / "index.html"))
             self.assertEqual(before, {path.name: sha256_file(path) for path in report.iterdir()})
+
+    def test_rejects_replaced_or_missing_dashboard(self):
+        with tempfile.TemporaryDirectory() as root:
+            report = Path(root) / "report"
+            self.write_report(report, with_observation=True)
+            dashboard = report / "index.html"
+            dashboard.write_text("<h1>Stale coverage</h1>", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "dashboard hash mismatch"):
+                verify_coverage_diagnostic(report)
+            dashboard.unlink()
+            with self.assertRaisesRegex(ValueError, "dashboard is missing"):
+                verify_coverage_diagnostic(report)
+
+    def test_older_report_identifies_unbound_dashboard(self):
+        with tempfile.TemporaryDirectory() as root:
+            report = Path(root) / "report"
+            self.write_report(report, with_observation=False)
+            metadata_path = report / "coverage.json"
+            payload = json.loads(metadata_path.read_text())
+            del payload["dashboard_sha256"]
+            metadata_path.write_text(json.dumps(payload))
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(main(["coverage-verify", "--report", str(report)]), 0)
+            self.assertIn("dashboard: unbound", output.getvalue())
 
     def test_rejects_changed_coverage_csv_and_rehashed_summary(self):
         with tempfile.TemporaryDirectory() as root:

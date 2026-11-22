@@ -29,18 +29,20 @@ PYTHONPATH=src python3 -m indicator_lab.cli coverage-verify \
 The verifier reads without changing the report. It checks both CSV hashes,
 their schemas and time bounds, the coverage classification and all/train/test
 totals, and each decision's count and newest measured period against the
-normalized observation trace. A successful check establishes internal
-consistency of these local artifacts; it cannot establish that a provider's
-data or availability timestamps were authentic.
+normalized observation trace. It also checks `index.html` against its digest
+in `coverage.json`; older reports without a digest display `dashboard: unbound`.
+A successful check establishes internal consistency of these local artifacts;
+it cannot establish that a provider's data or availability timestamps were
+authentic.
 
 `coverage-demo` uses deterministic synthetic inputs and needs no credentials.
 The standalone command writes `coverage.json`, `coverage.csv`, a normalized
 `observations_trace.csv`, and an offline `index.html`. Its JSON sets
-`backtest_performed` to false and binds both CSV files by SHA-256. A header-only
-observations CSV is valid for this diagnostic and produces `no_observation`
-for every executable decision; its report trace is header-only too. An
-imported-data run requires an explicit `--test-start` date and records the
-source manifest.
+`backtest_performed` to false and binds both CSV files and the dashboard by
+SHA-256. A header-only observations CSV is valid for this diagnostic and
+produces `no_observation` for every executable decision; its report trace is
+header-only too. An imported-data run requires an explicit `--test-start` date
+and records the source manifest.
 The standalone writer checks coverage status, source timing, age, count
 progression, and summary totals before creating those files. It also recounts
 each decision from the normalized trace, including when no usable signal or
