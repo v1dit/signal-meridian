@@ -19,6 +19,20 @@ PYTHONPATH=src python3 -m indicator_lab.cli coverage \
   --history 20 --max-age-days 7 --test-start 2025-01-01
 ```
 
+Check a saved coverage-only report without the original source files:
+
+```sh
+PYTHONPATH=src python3 -m indicator_lab.cli coverage-verify \
+  --report reports/generated/coverage
+```
+
+The verifier reads without changing the report. It checks both CSV hashes,
+their schemas and time bounds, the coverage classification and all/train/test
+totals, and each decision's count and newest measured period against the
+normalized observation trace. A successful check establishes internal
+consistency of these local artifacts; it cannot establish that a provider's
+data or availability timestamps were authentic.
+
 `coverage-demo` uses deterministic synthetic inputs and needs no credentials.
 The standalone command writes `coverage.json`, `coverage.csv`, a normalized
 `observations_trace.csv`, and an offline `index.html`. Its JSON sets

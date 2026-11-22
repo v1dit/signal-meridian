@@ -178,6 +178,9 @@ class ProvenanceTests(unittest.TestCase):
         self.assertEqual(payload["observation_trace"]["ledger_sha256"],
                          sha256_file(self.output / "observations_trace.csv"))
         self.assertIn("No usable signal decisions", (self.output / "index.html").read_text())
+        with contextlib.redirect_stdout(io.StringIO()) as verification:
+            self.assertEqual(main(["coverage-verify", "--report", str(self.output)]), 0)
+        self.assertIn("0 source observations", verification.getvalue())
 
     def test_run_spec_is_written_before_report_and_bound_to_settings(self):
         spec_path = self.manifest_path.with_name("experiment-spec.json")

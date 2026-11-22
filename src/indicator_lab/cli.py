@@ -10,6 +10,7 @@ from .calendar import load_calendar, validate_market_calendar
 from .compare import compare_reports
 from .controls import delayed_attention_control
 from .coverage import analyze_coverage, write_coverage_diagnostic
+from .coverage_verify import verify_coverage_diagnostic
 from .demo import write_demo_data
 from .io import load_market, load_observations
 from .protocol import (create_run_spec, create_sensitivity_spec,
@@ -204,6 +205,9 @@ def main(argv: list[str] | None = None) -> int:
     coverage_demo = commands.add_parser("coverage-demo", help="diagnose synthetic source availability")
     coverage_demo.add_argument("--data-dir", type=Path, default=Path("data/processed/demo"))
     _add_coverage_options(coverage_demo)
+    coverage_verify = commands.add_parser(
+        "coverage-verify", help="check a saved coverage-only report without source files")
+    coverage_verify.add_argument("--report", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
         if args.command == "spec-create":
@@ -273,6 +277,12 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "compare":
             for output in compare_reports(args.us, args.india, args.out):
                 print(output.resolve())
+            return 0
+        if args.command == "coverage-verify":
+            payload = verify_coverage_diagnostic(args.report)
+            print(f"Verified {payload['summary']['all']['decisions']} coverage decisions and "
+                  f"{payload['observation_trace']['observations']} source observations; "
+                  "no backtest performed")
             return 0
         if args.command in {"coverage", "coverage-demo"}:
             synthetic = args.command == "coverage-demo"

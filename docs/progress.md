@@ -123,12 +123,14 @@
 - Standalone coverage-only CLI reports now bind a normalized observation trace
   and recount each decision against it. A source with no visible observations
   produces a hash-bound header-only trace instead of a fictitious signal.
+- The read-only `coverage-verify` command checks saved coverage-only JSON and
+  both CSV ledgers, recomputing classification and summary totals without raw
+  provider files, including header-only observation traces.
 
 ## Next valuable work
 
-1. Add a read-only verifier for standalone coverage artifacts that checks both
-   hash-bound CSVs, recomputes all/train/test summaries, and works without the
-   original provider files.
+1. Add a read-only verifier for a single ordinary report so its return,
+   baseline, coverage, and source-trace audits can run without a second market.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are

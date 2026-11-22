@@ -17,6 +17,9 @@ from .timeline import ObservationTimeline
 
 
 STATUSES = ("usable", "insufficient_history", "stale", "no_observation")
+COVERAGE_FIELDS = ("decision_at", "executed_at", "session_date", "split", "status",
+                   "available_observations", "latest_observed_at",
+                   "latest_available_at", "age_days")
 
 
 def analyze_coverage(
@@ -190,7 +193,7 @@ def write_coverage_csv(result: dict, path: str | Path) -> str:
         raise ValueError("coverage contains no executable decisions")
     path = Path(path)
     with path.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=list(result["rows"][0]))
+        writer = csv.DictWriter(handle, fieldnames=COVERAGE_FIELDS)
         writer.writeheader()
         writer.writerows(result["rows"])
     return sha256_file(path)
