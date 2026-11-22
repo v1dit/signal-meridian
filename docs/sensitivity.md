@@ -20,6 +20,9 @@ For a pipeline check with deterministic synthetic data:
 PYTHONPATH=src python3 -m indicator_lab.cli sensitivity-demo \
   --histories 10,20,30 --thresholds 0,0.5,1,1.5,2 \
   --costs-bps 0,10,25 --test-start 2024-07-01
+
+PYTHONPATH=src python3 -m indicator_lab.cli sensitivity-verify \
+  --report reports/generated/sensitivity
 ```
 
 For imported data, supply `--market`, `--observations`, `--calendar`, and
@@ -46,7 +49,15 @@ each position change, including a change at the train/test boundary. Positions
 are carried from the earlier warm-up portion of each scenario into the common
 window; the window truncation does not invent a new flat start. The JSON
 records the common window, grid settings, provenance, synthetic flag, and a
-SHA-256 digest binding it to the grid CSV.
+SHA-256 digest binding it to the grid CSV. It also binds the rendered dashboard
+by SHA-256.
+`sensitivity-verify` reads these saved files without changing them. It checks
+the CSV and dashboard digests, the complete candidate grid, shared train/test
+period counts and benchmark, return-gap and turnover-cost arithmetic, and
+breadth counts. Older reports without a dashboard digest display
+`dashboard: unbound`. The saved grid contains aggregate metrics rather than
+per-period returns, so this audit cannot independently recompute each total
+return or drawdown without the original inputs.
 When an imported spec is provided, the JSON also records the exact spec file
 digest and contents. A missing spec is represented as null; the local spec
 timestamp by itself cannot prove advance registration.

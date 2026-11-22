@@ -140,11 +140,15 @@
   audited source reports, checking the fixed settings, shared window, all
   metrics, source report hashes, and the hash-bound HTML dashboard without
   writing files.
+- `sensitivity-verify` checks the saved grid's hashes, candidate completeness,
+  common-window counts and benchmark, gap and cost arithmetic, breadth counts,
+  and hash-bound HTML dashboard. Aggregate-only reports cannot independently
+  reproduce total returns and drawdowns without the original inputs.
 
 ## Next valuable work
 
-1. Add read-only verification for a saved sensitivity grid, including its
-   matched-window metrics and rendered dashboard.
+1. Add a saved walk-forward verifier for fold timing, source hashes, and its
+   rendered dashboard.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are

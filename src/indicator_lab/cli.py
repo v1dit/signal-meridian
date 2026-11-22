@@ -20,7 +20,7 @@ from .protocol import (create_run_spec, create_sensitivity_spec,
 from .provenance import load_manifest
 from .reddit import convert_reddit_capture
 from .report import write_report
-from .sensitivity import run_sensitivity, write_sensitivity
+from .sensitivity import run_sensitivity, verify_sensitivity, write_sensitivity
 from .signals import build_spike_signals
 from .trends import convert_trends_export
 from .walkforward import run_walk_forward, write_walk_forward
@@ -197,6 +197,9 @@ def main(argv: list[str] | None = None) -> int:
     sensitivity_demo = commands.add_parser("sensitivity-demo", help="stress a synthetic grid")
     sensitivity_demo.add_argument("--data-dir", type=Path, default=Path("data/processed/demo"))
     _add_sensitivity_options(sensitivity_demo)
+    sensitivity_verify = commands.add_parser(
+        "sensitivity-verify", help="audit a saved sensitivity grid and dashboard")
+    sensitivity_verify.add_argument("--report", type=Path, required=True)
     sensitivity_spec = commands.add_parser(
         "sensitivity-spec-create", help="record a sensitivity grid and input hashes without testing")
     sensitivity_spec.add_argument("--market", type=Path, required=True)
@@ -308,6 +311,13 @@ def main(argv: list[str] | None = None) -> int:
                   f"{payload['observation_trace']['observations']} source observations; "
                   f"dashboard: {'verified' if 'dashboard_sha256' in payload else 'unbound'}; "
                   "no backtest performed")
+            return 0
+        if args.command == "sensitivity-verify":
+            result = verify_sensitivity(args.report)
+            kind = " (synthetic)" if result["synthetic"] else ""
+            print(f"Verified {result['symbol']}{kind}: {result['scenarios']} sensitivity "
+                  f"scenarios; dashboard: "
+                  f"{'verified' if result['dashboard_verified'] else 'unbound'}")
             return 0
         if args.command in {"coverage", "coverage-demo"}:
             synthetic = args.command == "coverage-demo"

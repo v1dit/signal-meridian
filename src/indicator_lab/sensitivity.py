@@ -3,15 +3,24 @@
 import csv
 import json
 from datetime import date, datetime
-from math import isfinite
+from itertools import product
+from math import isclose, isfinite
 from pathlib import Path
 
 from .backtest import run_backtest
+from .io import parse_timestamp
 from .metrics import series_metrics
 from .models import MarketBar, Observation
 from .provenance import sha256_file
 from .signals import SIGNAL_POLICY, build_spike_signals
 from .sensitivity_dashboard import write_sensitivity_dashboard
+
+SENSITIVITY_FIELDS = (
+    "history", "threshold", "cost_bps", "train_periods", "test_periods",
+    "train_total_return", "test_total_return", "test_max_drawdown",
+    "test_benchmark_return", "test_return_gap", "test_exposure",
+    "test_turnover", "test_total_cost",
+)
 
 
 def validated_grid(histories: list[int], thresholds: list[float],
@@ -162,7 +171,7 @@ def write_sensitivity(result: dict, directory: str | Path, *,
     json_path = directory / "sensitivity.json"
     html_path = directory / "index.html"
     with csv_path.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=list(result["grid"][0]))
+        writer = csv.DictWriter(handle, fieldnames=SENSITIVITY_FIELDS)
         writer.writeheader()
         writer.writerows(result["grid"])
     payload = {key: value for key, value in result.items() if key != "grid"}
@@ -171,6 +180,109 @@ def write_sensitivity(result: dict, directory: str | Path, *,
     payload["provenance"] = provenance
     payload["synthetic"] = synthetic
     payload["experiment_spec"] = experiment_spec
-    json_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     write_sensitivity_dashboard(result, payload, html_path)
+    payload["dashboard_sha256"] = sha256_file(html_path)
+    json_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     return json_path, csv_path, html_path
+
+
+def verify_sensitivity(directory: str | Path) -> dict:
+    """Audit a saved grid's structure and arithmetic without the raw inputs."""
+    directory = Path(directory)
+    json_path = directory / "sensitivity.json"
+    try:
+        payload = json.loads(json_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{json_path}: invalid JSON: {exc}") from exc
+    config = payload.get("config") if isinstance(payload, dict) else None
+    window = payload.get("common_window") if isinstance(payload, dict) else None
+    if (not isinstance(config, dict) or not isinstance(window, dict)
+            or config.get("signal_policy") != SIGNAL_POLICY
+            or any(not isinstance(config.get(key), str) or not config[key]
+                   for key in ("symbol", "source", "metric", "test_start"))
+            or type(config.get("max_age_days")) is not int or config["max_age_days"] < 0
+            or type(payload.get("synthetic")) is not bool
+            or (not payload["synthetic"] and not isinstance(payload.get("provenance"), dict))):
+        raise ValueError(f"{json_path}: invalid sensitivity metadata")
+    if any(not isinstance(config.get(key), list) for key in
+           ("histories", "thresholds", "costs_bps")):
+        raise ValueError(f"{json_path}: invalid candidate grid")
+    if any(type(value) not in (int, float) for key in ("thresholds", "costs_bps")
+           for value in config[key]):
+        raise ValueError(f"{json_path}: invalid candidate grid")
+    try:
+        histories, thresholds, costs = validated_grid(
+            config["histories"], config["thresholds"], config["costs_bps"])
+        date.fromisoformat(config["test_start"])
+        first = parse_timestamp(window["first_execution"])
+        last = parse_timestamp(window["last_period_end"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError(f"{json_path}: invalid grid settings or window: {exc}") from exc
+    if (config["histories"] != histories or config["thresholds"] != thresholds
+            or config["costs_bps"] != costs or first >= last
+            or any(type(window.get(key)) is not int or window[key] < 1
+                   for key in ("train_periods", "test_periods"))):
+        raise ValueError(f"{json_path}: invalid candidate order or common window")
+    csv_path = directory / "sensitivity-grid.csv"
+    if (not isinstance(payload.get("grid_sha256"), str)
+            or sha256_file(csv_path) != payload["grid_sha256"]):
+        raise ValueError(f"{csv_path}: sensitivity grid hash mismatch")
+    grid = []
+    with csv_path.open(newline="", encoding="utf-8") as handle:
+        reader = csv.DictReader(handle)
+        if reader.fieldnames != list(SENSITIVITY_FIELDS):
+            raise ValueError(f"{csv_path}: invalid grid columns")
+        for line, raw in enumerate(reader, start=2):
+            try:
+                if None in raw or any(raw.get(field) in (None, "")
+                                      for field in SENSITIVITY_FIELDS):
+                    raise ValueError("malformed grid row")
+                row = {key: int(raw[key]) for key in
+                       ("history", "train_periods", "test_periods", "test_turnover")}
+                row.update({key: float(raw[key]) for key in SENSITIVITY_FIELDS
+                            if key not in row})
+                if any(not isfinite(value) for key, value in row.items()
+                       if key not in ("history", "train_periods", "test_periods", "test_turnover")):
+                    raise ValueError("nonfinite grid value")
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"{csv_path}:{line}: {exc}") from exc
+            grid.append(row)
+    expected_candidates = list(product(histories, thresholds, costs))
+    if (type(payload.get("grid_count")) is not int
+            or payload["grid_count"] != len(expected_candidates)
+            or [(row["history"], row["threshold"], row["cost_bps"])
+                for row in grid] != expected_candidates):
+        raise ValueError(f"{csv_path}: grid candidates disagree with metadata")
+    benchmark = grid[0]["test_benchmark_return"]
+    for row in grid:
+        if (row["train_periods"] != window["train_periods"]
+                or row["test_periods"] != window["test_periods"]
+                or row["test_benchmark_return"] != benchmark
+                or row["test_max_drawdown"] > 0
+                or not 0 <= row["test_exposure"] <= 1
+                or not 0 <= row["test_turnover"] <= row["test_periods"]
+                or not isclose(row["test_exposure"] * row["test_periods"],
+                               round(row["test_exposure"] * row["test_periods"]),
+                               abs_tol=1e-9)
+                or not isclose(row["test_return_gap"],
+                               row["test_total_return"] - benchmark,
+                               rel_tol=1e-10, abs_tol=1e-12)
+                or not isclose(row["test_total_cost"],
+                               row["test_turnover"] * row["cost_bps"] / 10_000,
+                               rel_tol=1e-10, abs_tol=1e-12)):
+            raise ValueError(f"{csv_path}: matched-window metrics disagree with grid")
+    if payload.get("breadth") != _breadth_diagnostic(
+            grid, histories=histories, thresholds=thresholds, costs_bps=costs):
+        raise ValueError(f"{json_path}: breadth counts disagree with grid")
+    dashboard_bound = "dashboard_sha256" in payload
+    if dashboard_bound:
+        dashboard_path = directory / "index.html"
+        try:
+            actual_hash = sha256_file(dashboard_path)
+        except FileNotFoundError as exc:
+            raise ValueError(f"{dashboard_path}: dashboard is missing") from exc
+        if (not isinstance(payload["dashboard_sha256"], str)
+                or actual_hash != payload["dashboard_sha256"]):
+            raise ValueError(f"{dashboard_path}: dashboard hash mismatch")
+    return {"symbol": config["symbol"], "scenarios": len(grid),
+            "synthetic": payload["synthetic"], "dashboard_verified": dashboard_bound}

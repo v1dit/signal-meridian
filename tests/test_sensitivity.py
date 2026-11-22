@@ -11,10 +11,20 @@ from indicator_lab.cli import main
 from indicator_lab.demo import write_demo_data
 from indicator_lab.io import load_market, load_observations
 from indicator_lab.provenance import sha256_file
-from indicator_lab.sensitivity import run_sensitivity, write_sensitivity
+from indicator_lab.sensitivity import run_sensitivity, verify_sensitivity, write_sensitivity
 
 
 class SensitivityTests(unittest.TestCase):
+    def write_demo_report(self, root: Path) -> Path:
+        output = root / "report"
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main([
+                "sensitivity-demo", "--data-dir", str(root / "data"),
+                "--out", str(output), "--histories", "10,20",
+                "--thresholds", "0,1", "--costs-bps", "0,25",
+            ]), 0)
+        return output
+
     def test_scenarios_use_common_windows_and_costs_reduce_same_rule_return(self):
         with tempfile.TemporaryDirectory() as folder:
             market, observations = write_demo_data(Path(folder) / "data")
@@ -92,6 +102,67 @@ class SensitivityTests(unittest.TestCase):
             self.assertNotIn("best scenario", html.lower())
             with self.assertRaisesRegex(ValueError, "requires provenance"):
                 write_sensitivity({"grid": rows}, Path(folder) / "bad")
+
+    def test_verifies_saved_grid_and_dashboard_without_writes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            report = self.write_demo_report(Path(folder))
+            before = {path.name: sha256_file(path) for path in report.iterdir()}
+            payload = json.loads((report / "sensitivity.json").read_text())
+            self.assertEqual(payload["dashboard_sha256"], sha256_file(report / "index.html"))
+            result = verify_sensitivity(report)
+            self.assertEqual(result["scenarios"], 8)
+            self.assertTrue(result["dashboard_verified"])
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(main(["sensitivity-verify", "--report", str(report)]), 0)
+            self.assertIn("DEMO (synthetic): 8 sensitivity scenarios", output.getvalue())
+            self.assertIn("dashboard: verified", output.getvalue())
+            self.assertEqual(before, {path.name: sha256_file(path)
+                                      for path in report.iterdir()})
+
+    def test_rejects_rehashed_bad_grid_arithmetic_and_breadth(self):
+        with tempfile.TemporaryDirectory() as folder:
+            report = self.write_demo_report(Path(folder))
+            grid_path = report / "sensitivity-grid.csv"
+            with grid_path.open("a", encoding="utf-8") as handle:
+                handle.write("\n")
+            with self.assertRaisesRegex(ValueError, "sensitivity grid hash mismatch"):
+                verify_sensitivity(report)
+            with grid_path.open(newline="", encoding="utf-8") as handle:
+                reader = csv.DictReader(handle)
+                fields, rows = reader.fieldnames, list(reader)
+            rows[0]["test_return_gap"] = "0.99"
+            with grid_path.open("w", newline="", encoding="utf-8") as handle:
+                writer = csv.DictWriter(handle, fieldnames=fields)
+                writer.writeheader()
+                writer.writerows(rows)
+            metadata_path = report / "sensitivity.json"
+            payload = json.loads(metadata_path.read_text())
+            payload["grid_sha256"] = sha256_file(grid_path)
+            metadata_path.write_text(json.dumps(payload))
+            with self.assertRaisesRegex(ValueError, "matched-window metrics disagree"):
+                verify_sensitivity(report)
+            report = self.write_demo_report(Path(folder))
+            payload = json.loads(metadata_path.read_text())
+            payload["breadth"]["scenario_count"] = 1
+            metadata_path.write_text(json.dumps(payload))
+            with self.assertRaisesRegex(ValueError, "breadth counts disagree"):
+                verify_sensitivity(report)
+
+    def test_rejects_changed_or_missing_dashboard_and_labels_legacy(self):
+        with tempfile.TemporaryDirectory() as folder:
+            report = self.write_demo_report(Path(folder))
+            dashboard = report / "index.html"
+            dashboard.write_text("<h1>Stale sensitivity</h1>")
+            with self.assertRaisesRegex(ValueError, "dashboard hash mismatch"):
+                verify_sensitivity(report)
+            dashboard.unlink()
+            with self.assertRaisesRegex(ValueError, "dashboard is missing"):
+                verify_sensitivity(report)
+            metadata_path = report / "sensitivity.json"
+            payload = json.loads(metadata_path.read_text())
+            del payload["dashboard_sha256"]
+            metadata_path.write_text(json.dumps(payload))
+            self.assertFalse(verify_sensitivity(report)["dashboard_verified"])
 
 
 if __name__ == "__main__":
