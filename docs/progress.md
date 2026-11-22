@@ -120,12 +120,15 @@
 - Report creation and cross-market comparison recompute each attention score
   and signal presence from that trace at its decision time, checking source
   timestamps and long-or-cash positions, including genuine zero scores.
+- Standalone coverage-only CLI reports now bind a normalized observation trace
+  and recount each decision against it. A source with no visible observations
+  produces a hash-bound header-only trace instead of a fictitious signal.
 
 ## Next valuable work
 
-1. Bind an observation trace to standalone coverage-only reports, then verify
-   their per-decision counts and newest measured periods even when no usable
-   signal exists.
+1. Add a read-only verifier for standalone coverage artifacts that checks both
+   hash-bound CSVs, recomputes all/train/test summaries, and works without the
+   original provider files.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are

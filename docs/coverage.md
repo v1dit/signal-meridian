@@ -20,14 +20,17 @@ PYTHONPATH=src python3 -m indicator_lab.cli coverage \
 ```
 
 `coverage-demo` uses deterministic synthetic inputs and needs no credentials.
-The standalone command writes `coverage.json`, `coverage.csv`, and an offline
-`index.html`. Its JSON sets `backtest_performed` to false and binds the CSV by
-SHA-256. A header-only observations CSV is valid for this diagnostic and
-produces `no_observation` for every executable decision. An imported-data run
-requires an explicit `--test-start` date and records the source manifest.
+The standalone command writes `coverage.json`, `coverage.csv`, a normalized
+`observations_trace.csv`, and an offline `index.html`. Its JSON sets
+`backtest_performed` to false and binds both CSV files by SHA-256. A header-only
+observations CSV is valid for this diagnostic and produces `no_observation`
+for every executable decision; its report trace is header-only too. An
+imported-data run requires an explicit `--test-start` date and records the
+source manifest.
 The standalone writer checks coverage status, source timing, age, count
-progression, and summary totals before creating those files, including when
-every decision has `no_observation`.
+progression, and summary totals before creating those files. It also recounts
+each decision from the normalized trace, including when no usable signal or
+source observation exists.
 
 The ledger covers every market decision close for which a next-close fill and
 a later return interval exist. At each decision, it considers only source

@@ -9,6 +9,8 @@ from pathlib import Path
 
 from .io import parse_timestamp
 from .models import MarketBar, Observation, Signal
+from .observation_trace import (audit_coverage_against_trace,
+                                select_available_observations, write_observation_trace)
 from .provenance import sha256_file
 from .signals import SIGNAL_POLICY
 from .timeline import ObservationTimeline
@@ -206,18 +208,39 @@ def write_coverage_diagnostic(
     test_start: date,
     provenance: dict | None = None,
     synthetic: bool = False,
-) -> tuple[Path, Path, Path]:
+    observations: list[Observation] | None = None,
+) -> tuple[Path, ...]:
     """Produce a coverage-only report even when no signal can be backtested."""
     if not synthetic and provenance is None:
         raise ValueError("imported-data coverage requires provenance")
     validate_coverage_result(result, history=history,
                              max_age_days=max_age_days, test_start=test_start)
+    trace = None
+    through_decision_at = parse_timestamp(result["rows"][-1]["decision_at"])
+    if observations is not None:
+        trace = select_available_observations(
+            observations, source=source, symbol=symbol, metric=metric,
+            through_decision_at=through_decision_at, allow_empty=True,
+        )
+        audit_coverage_against_trace(trace, [
+            (parse_timestamp(item["decision_at"]), item["available_observations"],
+             parse_timestamp(item["latest_observed_at"])
+             if item["latest_observed_at"] else None,
+             parse_timestamp(item["latest_available_at"])
+             if item["latest_available_at"] else None)
+            for item in result["rows"]
+        ])
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     json_path = directory / "coverage.json"
     csv_path = directory / "coverage.csv"
     html_path = directory / "index.html"
+    trace_path = directory / "observations_trace.csv" if trace is not None else None
     digest = write_coverage_csv(result, csv_path)
+    trace_metadata = (write_observation_trace(
+        trace, trace_path, through_decision_at=through_decision_at,
+        source=source, symbol=symbol, metric=metric,
+    ) if trace is not None else None)
     payload = {
         "config": {"symbol": symbol.upper(), "source": source.lower(),
                    "signal_policy": SIGNAL_POLICY,
@@ -226,6 +249,7 @@ def write_coverage_diagnostic(
         "definition": result["definition"],
         "summary": result["summary"],
         "ledger_sha256": digest,
+        "observation_trace": trace_metadata,
         "provenance": provenance,
         "synthetic": synthetic,
         "backtest_performed": False,
@@ -280,4 +304,5 @@ th {{ color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:
 <p class="note">Source: {provider}. History: {history} prior observations; freshness limit: {max_age_days} days. The split begins with the execution session on {test_start.isoformat()}. An absent row in the supplied capture does not establish zero platform activity.</p></section>
 <section class="rule"><h2>Recent decisions</h2><div class="scroll"><table><thead><tr><th>Execution session</th><th>Split</th><th>Status</th><th>Available rows</th><th>Latest available at</th></tr></thead><tbody>{recent}</tbody></table></div></section>
 <footer>Indicator Lab · full decision ledger and source hashes accompany this page.</footer></main></body></html>""", encoding="utf-8")
-    return json_path, csv_path, html_path
+    return tuple(path for path in (json_path, csv_path, html_path, trace_path)
+                 if path is not None)

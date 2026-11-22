@@ -1,4 +1,4 @@
-"""Hash-bound normalized observations visible by an ordinary report's last decision."""
+"""Hash-bound normalized observations visible by a report's last decision."""
 
 import csv
 from datetime import datetime, timedelta
@@ -19,12 +19,23 @@ def select_observation_trace(observations: list[Observation], rows: list[Backtes
     """Keep matching normalized values usable by at least the final decision."""
     if not rows:
         raise ValueError("observation trace requires report periods")
-    key = (source.lower(), rows[0].symbol, metric.lower())
+    return select_available_observations(
+        observations, source=source, symbol=rows[0].symbol, metric=metric,
+        through_decision_at=rows[-1].decision_at, allow_empty=False,
+    )
+
+
+def select_available_observations(observations: list[Observation], *,
+                                  source: str, symbol: str, metric: str,
+                                  through_decision_at: datetime,
+                                  allow_empty: bool = False) -> list[Observation]:
+    """Select one normalized series through an availability cutoff."""
+    key = (source.lower(), symbol.upper(), metric.lower())
     selected = sorted((item for item in observations
                        if (item.source, item.symbol, item.metric) == key
-                       and item.available_at <= rows[-1].decision_at),
+                       and item.available_at <= through_decision_at),
                       key=lambda item: (item.available_at, item.observed_at))
-    if not selected:
+    if not selected and not allow_empty:
         raise ValueError("observation trace has no values available by the last decision")
     if len({item.observed_at for item in selected}) != len(selected):
         raise ValueError("observation trace contains duplicate measured periods")
@@ -91,9 +102,22 @@ def audit_signals_against_trace(
 
 
 def write_observation_trace(trace: list[Observation], path: str | Path, *,
-                            through_decision_at: datetime) -> dict:
-    if not trace or any(item.available_at > through_decision_at for item in trace):
+                            through_decision_at: datetime,
+                            source: str | None = None, symbol: str | None = None,
+                            metric: str | None = None) -> dict:
+    if any(item.available_at > through_decision_at for item in trace):
         raise ValueError("observation trace includes a value unavailable by the last decision")
+    if trace:
+        key = (trace[0].source, trace[0].symbol, trace[0].metric)
+    elif source is not None and symbol is not None and metric is not None:
+        key = (source.lower(), symbol.upper(), metric.lower())
+    else:
+        raise ValueError("empty observation trace requires source, symbol, and metric")
+    if (source is not None and symbol is not None and metric is not None
+            and key != (source.lower(), symbol.upper(), metric.lower())):
+        raise ValueError("observation trace source disagrees with report")
+    if any((item.source, item.symbol, item.metric) != key for item in trace):
+        raise ValueError("observation trace mixes source series")
     path = Path(path)
     with path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=FIELDS)
@@ -103,10 +127,9 @@ def write_observation_trace(trace: list[Observation], path: str | Path, *,
                           "available_at": item.available_at.isoformat(),
                           "value": item.value} for item in trace)
     return {"ledger_sha256": sha256_file(path), "observations": len(trace),
-            "source": trace[0].source, "symbol": trace[0].symbol,
-            "metric": trace[0].metric,
-            "first_available_at": trace[0].available_at.isoformat(),
-            "last_available_at": trace[-1].available_at.isoformat(),
+            "source": key[0], "symbol": key[1], "metric": key[2],
+            "first_available_at": trace[0].available_at.isoformat() if trace else "",
+            "last_available_at": trace[-1].available_at.isoformat() if trace else "",
             "through_decision_at": through_decision_at.isoformat()}
 
 
@@ -115,7 +138,7 @@ def load_observation_trace(path: str | Path, metadata: object, *,
     path = Path(path)
     if (not isinstance(metadata, dict)
             or not isinstance(metadata.get("ledger_sha256"), str)
-            or type(metadata.get("observations")) is not int or metadata["observations"] < 1
+            or type(metadata.get("observations")) is not int or metadata["observations"] < 0
             or (metadata.get("source"), metadata.get("symbol"), metadata.get("metric"))
             != (source.lower(), symbol, metric.lower())
             or not all(isinstance(metadata.get(field), str) for field in
@@ -151,8 +174,12 @@ def load_observation_trace(path: str | Path, metadata: object, *,
                 raise ValueError(f"{path}:{line}: {exc}") from exc
             trace.append(item)
             seen_periods.add(item.observed_at)
-    if (not trace or len(trace) != metadata["observations"]
-            or parse_timestamp(metadata["first_available_at"]) != trace[0].available_at
-            or parse_timestamp(metadata["last_available_at"]) != trace[-1].available_at):
+    if (len(trace) != metadata["observations"]
+            or (trace and (parse_timestamp(metadata["first_available_at"])
+                           != trace[0].available_at
+                           or parse_timestamp(metadata["last_available_at"])
+                           != trace[-1].available_at))
+            or (not trace and (metadata["first_available_at"] != ""
+                               or metadata["last_available_at"] != ""))):
         raise ValueError(f"{path}: observation trace metadata disagrees with ledger")
     return trace

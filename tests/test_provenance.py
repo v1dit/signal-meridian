@@ -174,6 +174,9 @@ class ProvenanceTests(unittest.TestCase):
         self.assertEqual(payload["summary"]["all"]["statuses"]["no_observation"], 7)
         self.assertEqual(payload["summary"]["all"]["statuses"]["usable"], 0)
         self.assertEqual(payload["ledger_sha256"], sha256_file(self.output / "coverage.csv"))
+        self.assertEqual(payload["observation_trace"]["observations"], 0)
+        self.assertEqual(payload["observation_trace"]["ledger_sha256"],
+                         sha256_file(self.output / "observations_trace.csv"))
         self.assertIn("No usable signal decisions", (self.output / "index.html").read_text())
 
     def test_run_spec_is_written_before_report_and_bound_to_settings(self):

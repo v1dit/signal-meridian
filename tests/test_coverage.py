@@ -12,6 +12,7 @@ from indicator_lab.backtest import run_backtest
 from indicator_lab.cli import main
 from indicator_lab.coverage import analyze_coverage, write_coverage_diagnostic
 from indicator_lab.models import MarketBar, Observation
+from indicator_lab.observation_trace import load_observation_trace
 from indicator_lab.provenance import sha256_file
 from indicator_lab.report import write_report
 from indicator_lab.signals import build_spike_signals
@@ -151,6 +152,8 @@ class CoverageTests(unittest.TestCase):
             self.assertTrue(payload["synthetic"])
             self.assertFalse(payload["backtest_performed"])
             self.assertEqual(payload["ledger_sha256"], sha256_file(output / "coverage.csv"))
+            self.assertEqual(payload["observation_trace"]["ledger_sha256"],
+                             sha256_file(output / "observations_trace.csv"))
             self.assertIn("NOT MARKET EVIDENCE", (output / "index.html").read_text())
 
     def test_standalone_writer_audits_no_signal_coverage_before_creating_files(self):
@@ -164,8 +167,13 @@ class CoverageTests(unittest.TestCase):
                       max_age_days=1, test_start=date(2026, 1, 7), synthetic=True)
         with tempfile.TemporaryDirectory() as root:
             valid = Path(root) / "valid"
-            write_coverage_diagnostic(result, valid, **kwargs)
+            write_coverage_diagnostic(result, valid, observations=[], **kwargs)
             self.assertTrue((valid / "coverage.csv").exists())
+            metadata = json.loads((valid / "coverage.json").read_text())["observation_trace"]
+            self.assertEqual(metadata["observations"], 0)
+            self.assertEqual(load_observation_trace(
+                valid / "observations_trace.csv", metadata,
+                source="trends", symbol="ABC", metric="interest"), [])
             for name, mutate, error in (
                 ("status", lambda item: item["rows"][0].update(status="usable"),
                  "status disagrees"),
@@ -179,8 +187,32 @@ class CoverageTests(unittest.TestCase):
                     mutate(altered)
                     output = Path(root) / name
                     with self.assertRaisesRegex(ValueError, error):
-                        write_coverage_diagnostic(altered, output, **kwargs)
+                        write_coverage_diagnostic(altered, output, observations=[], **kwargs)
                     self.assertFalse(output.exists())
+
+    def test_standalone_writer_recounts_sparse_source_without_usable_signal(self):
+        bars = [MarketBar("ABC", BASE + timedelta(days=index, hours=21), 100.0)
+                for index in range(5)]
+        item = Observation("trends", "ABC", "interest", BASE + timedelta(hours=18),
+                           BASE + timedelta(hours=18), 10.0)
+        result = analyze_coverage(bars, [item], [], symbol="ABC", source="trends",
+                                  metric="interest", history=2, max_age_days=7,
+                                  test_start=date(2026, 1, 7))
+        self.assertEqual(result["summary"]["all"]["statuses"]["usable"], 0)
+        kwargs = dict(symbol="ABC", source="trends", metric="interest", history=2,
+                      max_age_days=7, test_start=date(2026, 1, 7), synthetic=True)
+        with tempfile.TemporaryDirectory() as root:
+            valid = Path(root) / "valid"
+            write_coverage_diagnostic(result, valid, observations=[item], **kwargs)
+            self.assertEqual(json.loads((valid / "coverage.json").read_text())
+                             ["observation_trace"]["observations"], 1)
+            altered = deepcopy(result)
+            for row in altered["rows"]:
+                row["available_observations"] = 2
+            output = Path(root) / "bad"
+            with self.assertRaisesRegex(ValueError, "trace count disagrees"):
+                write_coverage_diagnostic(altered, output, observations=[item], **kwargs)
+            self.assertFalse(output.exists())
 
 
 if __name__ == "__main__":

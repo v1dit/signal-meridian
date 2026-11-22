@@ -308,6 +308,7 @@ def main(argv: list[str] | None = None) -> int:
                 metric=args.metric, history=args.history,
                 max_age_days=args.max_age_days, test_start=start,
                 provenance=provenance, synthetic=synthetic,
+                observations=observations,
             ):
                 print(output.resolve())
             return 0
