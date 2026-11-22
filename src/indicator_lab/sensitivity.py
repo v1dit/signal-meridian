@@ -8,10 +8,11 @@ from math import isclose, isfinite
 from pathlib import Path
 
 from .backtest import run_backtest
-from .io import parse_timestamp
+from .calendar import load_calendar, validate_market_calendar
+from .io import load_market, load_observations, parse_timestamp
 from .metrics import series_metrics
 from .models import MarketBar, Observation
-from .provenance import sha256_file
+from .provenance import load_manifest, sha256_file
 from .signals import SIGNAL_POLICY, build_spike_signals
 from .sensitivity_dashboard import write_sensitivity_dashboard
 
@@ -186,8 +187,14 @@ def write_sensitivity(result: dict, directory: str | Path, *,
     return json_path, csv_path, html_path
 
 
-def verify_sensitivity(directory: str | Path) -> dict:
-    """Audit a saved grid's structure and arithmetic without the raw inputs."""
+def verify_sensitivity(
+    directory: str | Path, *,
+    market_path: str | Path | None = None,
+    observations_path: str | Path | None = None,
+    calendar_path: str | Path | None = None,
+    manifest_path: str | Path | None = None,
+) -> dict:
+    """Audit a saved grid; optionally replay exact hash-bound imported inputs."""
     directory = Path(directory)
     json_path = directory / "sensitivity.json"
     try:
@@ -284,5 +291,38 @@ def verify_sensitivity(directory: str | Path) -> dict:
         if (not isinstance(payload["dashboard_sha256"], str)
                 or actual_hash != payload["dashboard_sha256"]):
             raise ValueError(f"{dashboard_path}: dashboard hash mismatch")
+    source_paths = (market_path, observations_path, calendar_path, manifest_path)
+    if any(path is not None for path in source_paths) and not all(
+            path is not None for path in source_paths):
+        raise ValueError("source replay requires market, observations, calendar, and manifest")
+    source_replayed = all(path is not None for path in source_paths)
+    if source_replayed:
+        if payload["synthetic"]:
+            raise ValueError("source replay with a manifest requires an imported-data report")
+        manifest = load_manifest(
+            manifest_path, market_path=market_path,
+            observations_path=observations_path, calendar_path=calendar_path,
+        )
+        if manifest != payload["provenance"]:
+            raise ValueError(f"{json_path}: source manifest differs from report provenance")
+        bars = load_market(market_path)
+        observations = load_observations(observations_path)
+        sessions = load_calendar(
+            calendar_path, exchange=manifest["calendar"]["exchange"],
+            timezone=manifest["calendar"]["timezone"],
+        )
+        session_dates = validate_market_calendar(
+            bars, sessions, symbol=config["symbol"])
+        replay = run_sensitivity(
+            bars, observations, symbol=config["symbol"], source=config["source"],
+            metric=config["metric"], test_start=date.fromisoformat(config["test_start"]),
+            histories=histories, thresholds=thresholds, costs_bps=costs,
+            max_age_days=config["max_age_days"], session_dates=session_dates,
+        )
+        if (grid != replay["grid"] or config != replay["config"]
+                or window != replay["common_window"]
+                or payload["breadth"] != replay["breadth"]):
+            raise ValueError(f"{directory}: saved grid disagrees with source replay")
     return {"symbol": config["symbol"], "scenarios": len(grid),
-            "synthetic": payload["synthetic"], "dashboard_verified": dashboard_bound}
+            "synthetic": payload["synthetic"], "dashboard_verified": dashboard_bound,
+            "source_replayed": source_replayed}

@@ -207,6 +207,10 @@ def main(argv: list[str] | None = None) -> int:
     sensitivity_verify = commands.add_parser(
         "sensitivity-verify", help="audit a saved sensitivity grid and dashboard")
     sensitivity_verify.add_argument("--report", type=Path, required=True)
+    sensitivity_verify.add_argument("--market", type=Path)
+    sensitivity_verify.add_argument("--observations", type=Path)
+    sensitivity_verify.add_argument("--calendar", type=Path)
+    sensitivity_verify.add_argument("--manifest", type=Path)
     sensitivity_spec = commands.add_parser(
         "sensitivity-spec-create", help="record a sensitivity grid and input hashes without testing")
     sensitivity_spec.add_argument("--market", type=Path, required=True)
@@ -320,11 +324,16 @@ def main(argv: list[str] | None = None) -> int:
                   "no backtest performed")
             return 0
         if args.command == "sensitivity-verify":
-            result = verify_sensitivity(args.report)
+            result = verify_sensitivity(
+                args.report, market_path=args.market,
+                observations_path=args.observations,
+                calendar_path=args.calendar, manifest_path=args.manifest,
+            )
             kind = " (synthetic)" if result["synthetic"] else ""
             print(f"Verified {result['symbol']}{kind}: {result['scenarios']} sensitivity "
                   f"scenarios; dashboard: "
-                  f"{'verified' if result['dashboard_verified'] else 'unbound'}")
+                  f"{'verified' if result['dashboard_verified'] else 'unbound'}; "
+                  f"sources: {'replayed' if result['source_replayed'] else 'not checked'}")
             return 0
         if args.command == "walk-forward-verify":
             result = verify_walk_forward(

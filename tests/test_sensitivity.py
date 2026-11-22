@@ -118,6 +118,8 @@ class SensitivityTests(unittest.TestCase):
             self.assertIn("dashboard: verified", output.getvalue())
             self.assertEqual(before, {path.name: sha256_file(path)
                                       for path in report.iterdir()})
+            with self.assertRaisesRegex(ValueError, "requires market, observations"):
+                verify_sensitivity(report, market_path=Path(folder) / "data" / "market.csv")
 
     def test_rejects_rehashed_bad_grid_arithmetic_and_breadth(self):
         with tempfile.TemporaryDirectory() as folder:

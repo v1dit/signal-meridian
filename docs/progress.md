@@ -151,12 +151,15 @@
 - Optional four-file source replay checks a walk-forward report against its
   imported manifest's exact market, observation, and calendar hashes, then
   reruns all candidate training scores, threshold choices, and test folds.
+- Optional four-file source replay also checks a sensitivity report against
+  its imported manifest hashes and recalculates every grid cell, common
+  return window, benchmark, and breadth count.
 
 ## Next valuable work
 
-1. Add optional source-file replay to sensitivity verification so aggregate
-   grid metrics can be independently recalculated from the original
-   hash-bound imported inputs.
+1. Add optional source-file replay to ordinary report verification, rebuilding
+   point-in-time signals, baselines, and return periods from hash-bound
+   imported inputs.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are

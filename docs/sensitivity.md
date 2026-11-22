@@ -58,6 +58,21 @@ breadth counts. Older reports without a dashboard digest display
 `dashboard: unbound`. The saved grid contains aggregate metrics rather than
 per-period returns, so this audit cannot independently recompute each total
 return or drawdown without the original inputs.
+When the original imported inputs are available, pass all four files to replay
+the full grid from the manifest-bound data:
+
+```sh
+PYTHONPATH=src python3 -m indicator_lab.cli sensitivity-verify \
+  --report reports/generated/sensitivity \
+  --market data/raw/market.csv --observations data/raw/observations.csv \
+  --calendar data/raw/calendar.csv --manifest data/raw/manifest.json
+```
+
+Source replay verifies the manifest's exact CSV hashes and independently
+recomputes every scenario's common window, train and test metrics, benchmark,
+and breadth counts. It cannot authenticate provider claims or establish that
+the candidate grid was fixed before outcomes were inspected. All four files
+are required; synthetic reports have no imported manifest to replay.
 When an imported spec is provided, the JSON also records the exact spec file
 digest and contents. A missing spec is represented as null; the local spec
 timestamp by itself cannot prove advance registration.

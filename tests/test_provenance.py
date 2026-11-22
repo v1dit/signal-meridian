@@ -1,4 +1,5 @@
 import contextlib
+import csv
 import io
 import json
 import tempfile
@@ -10,6 +11,7 @@ from indicator_lab.cli import main
 from indicator_lab.io import parse_timestamp
 from indicator_lab.protocol import create_run_spec, run_settings, verify_run_spec
 from indicator_lab.provenance import load_manifest, sha256_file
+from indicator_lab.sensitivity import verify_sensitivity
 from indicator_lab.walkforward import verify_walk_forward
 
 
@@ -192,6 +194,57 @@ class ProvenanceTests(unittest.TestCase):
         self.assertFalse(payload["synthetic"])
         self.assertEqual(payload["provenance"], self.manifest)
         self.assertEqual(payload["grid_count"], 8)
+        before = {path.name: sha256_file(path) for path in self.output.iterdir()}
+        replayed = verify_sensitivity(
+            self.output, market_path=self.market, observations_path=self.observations,
+            calendar_path=self.calendar, manifest_path=self.manifest_path,
+        )
+        self.assertTrue(replayed["source_replayed"])
+        with contextlib.redirect_stdout(io.StringIO()) as text:
+            self.assertEqual(main([
+                "sensitivity-verify", "--report", str(self.output),
+                "--market", str(self.market), "--observations", str(self.observations),
+                "--calendar", str(self.calendar), "--manifest", str(self.manifest_path),
+            ]), 0)
+        self.assertIn("sources: replayed", text.getvalue())
+        self.assertEqual(before, {path.name: sha256_file(path)
+                                  for path in self.output.iterdir()})
+
+    def test_sensitivity_replay_checks_aggregate_metrics_and_source_hashes(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main([
+                "sensitivity", "--market", str(self.market),
+                "--observations", str(self.observations),
+                "--calendar", str(self.calendar), "--manifest", str(self.manifest_path),
+                "--symbol", "ABC", "--source", "trends", "--metric", "interest",
+                "--histories", "2,3", "--thresholds", "0,1", "--costs-bps", "0,10",
+                "--test-start", "2026-01-10", "--out", str(self.output),
+            ]), 0)
+        options = dict(market_path=self.market, observations_path=self.observations,
+                       calendar_path=self.calendar, manifest_path=self.manifest_path)
+        grid_path = self.output / "sensitivity-grid.csv"
+        metadata_path = self.output / "sensitivity.json"
+        original = grid_path.read_text()
+        with grid_path.open(newline="", encoding="utf-8") as handle:
+            reader = csv.DictReader(handle)
+            fields, rows = reader.fieldnames, list(reader)
+        rows[0]["train_total_return"] = "0.99"
+        with grid_path.open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=fields)
+            writer.writeheader()
+            writer.writerows(rows)
+        payload = json.loads(metadata_path.read_text())
+        payload["grid_sha256"] = sha256_file(grid_path)
+        metadata_path.write_text(json.dumps(payload))
+        self.assertFalse(verify_sensitivity(self.output)["source_replayed"])
+        with self.assertRaisesRegex(ValueError, "saved grid disagrees with source replay"):
+            verify_sensitivity(self.output, **options)
+        grid_path.write_text(original)
+        payload["grid_sha256"] = sha256_file(grid_path)
+        metadata_path.write_text(json.dumps(payload))
+        self.observations.write_text(self.observations.read_text() + "\n")
+        with self.assertRaisesRegex(ValueError, "SHA-256 does not match manifest"):
+            verify_sensitivity(self.output, **options)
 
     def test_coverage_imported_path_reports_empty_source_without_backtest(self):
         self.observations.write_text(
