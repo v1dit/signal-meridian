@@ -10,6 +10,9 @@ The chosen threshold then applies to the next block of executable periods.
 PYTHONPATH=src python3 -m indicator_lab.cli walk-forward-demo \
   --initial-train-periods 60 --test-periods-per-fold 20 \
   --thresholds 0,0.5,1,1.5,2
+
+PYTHONPATH=src python3 -m indicator_lab.cli walk-forward-verify \
+  --report reports/generated/walk-forward
 ```
 
 The command above generates synthetic inputs. For imported data, use
@@ -32,6 +35,15 @@ return, chosen threshold, train score, test metrics, overall test metrics, and
 a SHA-256 digest of the period ledger. The first test fold starts in cash;
 subsequent folds carry the actual previous position and charge the correct
 cost when the threshold changes. A final incomplete test block is excluded.
+The JSON also binds the rendered dashboard by SHA-256.
+`walk-forward-verify` reads the saved files without modifying them. It checks
+period chronology, fold boundaries, training cutoff times, position-change
+costs, period returns, fold and overall metrics, and the dashboard digest.
+Older reports without a dashboard digest display `dashboard: unbound`. The
+saved test ledger does not include every training candidate's return or the
+original market and observation files, so this check cannot independently
+prove that the chosen threshold won its training fold or that source hashes
+still match those original files.
 When supplied, the experiment spec and its exact digest are included in the
 JSON; otherwise `experiment_spec` is `null`.
 

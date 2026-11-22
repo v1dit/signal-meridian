@@ -144,11 +144,16 @@
   common-window counts and benchmark, gap and cost arithmetic, breadth counts,
   and hash-bound HTML dashboard. Aggregate-only reports cannot independently
   reproduce total returns and drawdowns without the original inputs.
+- `walk-forward-verify` checks saved period chronology, fold and training
+  cutoff timing, costs, period returns, fold and overall metrics, and the
+  hash-bound dashboard. It cannot independently reproduce candidate training
+  scores or authenticate original source data from the saved test ledger.
 
 ## Next valuable work
 
-1. Add a saved walk-forward verifier for fold timing, source hashes, and its
-   rendered dashboard.
+1. Add optional source-file replay to walk-forward verification so candidate
+   training scores and selected thresholds can be checked against the original
+   hash-bound imported inputs.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are

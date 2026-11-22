@@ -23,7 +23,7 @@ from .report import write_report
 from .sensitivity import run_sensitivity, verify_sensitivity, write_sensitivity
 from .signals import build_spike_signals
 from .trends import convert_trends_export
-from .walkforward import run_walk_forward, write_walk_forward
+from .walkforward import run_walk_forward, verify_walk_forward, write_walk_forward
 
 
 def _positive_int(value: str) -> int:
@@ -179,6 +179,9 @@ def main(argv: list[str] | None = None) -> int:
     walk_demo = commands.add_parser("walk-forward-demo", help="run walk-forward on synthetic data")
     walk_demo.add_argument("--data-dir", type=Path, default=Path("data/processed/demo"))
     _add_walk_forward_options(walk_demo)
+    walk_verify = commands.add_parser(
+        "walk-forward-verify", help="audit saved walk-forward folds and dashboard")
+    walk_verify.add_argument("--report", type=Path, required=True)
     walk_spec = commands.add_parser(
         "walk-forward-spec-create", help="record walk-forward candidates and input hashes without testing")
     walk_spec.add_argument("--market", type=Path, required=True)
@@ -317,6 +320,13 @@ def main(argv: list[str] | None = None) -> int:
             kind = " (synthetic)" if result["synthetic"] else ""
             print(f"Verified {result['symbol']}{kind}: {result['scenarios']} sensitivity "
                   f"scenarios; dashboard: "
+                  f"{'verified' if result['dashboard_verified'] else 'unbound'}")
+            return 0
+        if args.command == "walk-forward-verify":
+            result = verify_walk_forward(args.report)
+            kind = " (synthetic)" if result["synthetic"] else ""
+            print(f"Verified {result['symbol']}{kind}: {result['folds']} complete folds, "
+                  f"{result['periods']} test periods; dashboard: "
                   f"{'verified' if result['dashboard_verified'] else 'unbound'}")
             return 0
         if args.command in {"coverage", "coverage-demo"}:

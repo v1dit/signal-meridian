@@ -10,6 +10,7 @@ from indicator_lab.cli import main
 from indicator_lab.io import parse_timestamp
 from indicator_lab.protocol import create_run_spec, run_settings, verify_run_spec
 from indicator_lab.provenance import load_manifest, sha256_file
+from indicator_lab.walkforward import verify_walk_forward
 
 
 class ProvenanceTests(unittest.TestCase):
@@ -126,6 +127,7 @@ class ProvenanceTests(unittest.TestCase):
         payload = json.loads((self.output / "walk-forward.json").read_text())
         self.assertFalse(payload["synthetic"])
         self.assertEqual(payload["provenance"], self.manifest)
+        self.assertEqual(verify_walk_forward(self.output)["folds"], len(payload["folds"]))
         html = (self.output / "index.html").read_text()
         self.assertIn("IMPORTED DATA · VERIFY SOURCE CLAIMS", html)
         self.assertIn("Example &lt;script&gt;alert(1)&lt;/script&gt; export", html)

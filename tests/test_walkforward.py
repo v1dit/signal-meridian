@@ -1,4 +1,5 @@
 import contextlib
+import csv
 import io
 import json
 import tempfile
@@ -9,7 +10,7 @@ from pathlib import Path
 from indicator_lab.cli import main
 from indicator_lab.models import MarketBar, Signal
 from indicator_lab.provenance import sha256_file
-from indicator_lab.walkforward import run_walk_forward
+from indicator_lab.walkforward import run_walk_forward, verify_walk_forward
 
 
 BASE = datetime(2026, 1, 1, 21, tzinfo=timezone.utc)
@@ -35,6 +36,16 @@ def evaluate(prices, thresholds, cost_bps=10):
 
 
 class WalkForwardTests(unittest.TestCase):
+    def write_demo_report(self, root: Path) -> Path:
+        output = root / "report"
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main([
+                "walk-forward-demo", "--data-dir", str(root / "data"),
+                "--out", str(output), "--initial-train-periods", "30",
+                "--test-periods-per-fold", "10",
+            ]), 0)
+        return output
+
     def test_future_prices_cannot_change_first_fold_selection(self):
         first = evaluate([100, 100, 120, 110, 130, 140, 150, 160, 170], [0.0, 2.0])
         changed = evaluate([100, 100, 120, 110, 50, 40, 30, 20, 10], [0.0, 2.0])
@@ -72,6 +83,67 @@ class WalkForwardTests(unittest.TestCase):
             self.assertIn("Latest completed training return", html)
             self.assertIn(payload["folds"][0]["threshold_chosen_at"], html)
             self.assertIn("Cumulative out-of-sample equity", html)
+
+    def test_verifies_saved_folds_and_dashboard_without_writes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            output = self.write_demo_report(Path(folder))
+            before = {path.name: sha256_file(path) for path in output.iterdir()}
+            payload = json.loads((output / "walk-forward.json").read_text())
+            self.assertEqual(payload["dashboard_sha256"], sha256_file(output / "index.html"))
+            result = verify_walk_forward(output)
+            self.assertEqual(result["folds"], len(payload["folds"]))
+            self.assertTrue(result["dashboard_verified"])
+            with contextlib.redirect_stdout(io.StringIO()) as text:
+                self.assertEqual(main(["walk-forward-verify", "--report", str(output)]), 0)
+            self.assertIn("complete folds", text.getvalue())
+            self.assertIn("dashboard: verified", text.getvalue())
+            self.assertEqual(before, {path.name: sha256_file(path)
+                                      for path in output.iterdir()})
+
+    def test_rejects_rehashed_bad_return_and_future_training_cutoff(self):
+        with tempfile.TemporaryDirectory() as folder:
+            output = self.write_demo_report(Path(folder))
+            periods_path = output / "walk-forward-periods.csv"
+            with periods_path.open("a", encoding="utf-8") as handle:
+                handle.write("\n")
+            with self.assertRaisesRegex(ValueError, "period hash mismatch"):
+                verify_walk_forward(output)
+            with periods_path.open(newline="", encoding="utf-8") as handle:
+                reader = csv.DictReader(handle)
+                fields, rows = reader.fieldnames, list(reader)
+            rows[0]["net_return"] = "0.99"
+            with periods_path.open("w", newline="", encoding="utf-8") as handle:
+                writer = csv.DictWriter(handle, fieldnames=fields)
+                writer.writeheader()
+                writer.writerows(rows)
+            metadata_path = output / "walk-forward.json"
+            payload = json.loads(metadata_path.read_text())
+            payload["periods_sha256"] = sha256_file(periods_path)
+            metadata_path.write_text(json.dumps(payload))
+            with self.assertRaisesRegex(ValueError, "return disagrees"):
+                verify_walk_forward(output)
+            output = self.write_demo_report(Path(folder))
+            payload = json.loads(metadata_path.read_text())
+            payload["folds"][0]["latest_training_period_end"] = "2099-01-01T00:00:00Z"
+            metadata_path.write_text(json.dumps(payload))
+            with self.assertRaisesRegex(ValueError, "fold 1 timing or metrics disagree"):
+                verify_walk_forward(output)
+
+    def test_rejects_changed_dashboard_and_labels_unbound_legacy(self):
+        with tempfile.TemporaryDirectory() as folder:
+            output = self.write_demo_report(Path(folder))
+            dashboard = output / "index.html"
+            dashboard.write_text("<h1>Stale folds</h1>")
+            with self.assertRaisesRegex(ValueError, "dashboard hash mismatch"):
+                verify_walk_forward(output)
+            dashboard.unlink()
+            with self.assertRaisesRegex(ValueError, "dashboard is missing"):
+                verify_walk_forward(output)
+            metadata_path = output / "walk-forward.json"
+            payload = json.loads(metadata_path.read_text())
+            del payload["dashboard_sha256"]
+            metadata_path.write_text(json.dumps(payload))
+            self.assertFalse(verify_walk_forward(output)["dashboard_verified"])
 
 
 if __name__ == "__main__":

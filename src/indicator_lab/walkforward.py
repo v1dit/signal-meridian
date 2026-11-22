@@ -4,15 +4,26 @@ import csv
 import json
 from dataclasses import replace
 from datetime import date, datetime
-from math import isfinite
+from math import isclose, isfinite
 from pathlib import Path
 
 from .backtest import run_backtest
+from .io import parse_timestamp
 from .metrics import series_metrics
 from .models import BacktestRow, MarketBar, Signal
 from .provenance import sha256_file
 from .signals import SIGNAL_POLICY
 from .walkforward_dashboard import write_walk_forward_dashboard
+
+WALK_FORWARD_FIELDS = (
+    "fold", "chosen_threshold", "decision_at", "executed_at", "session_date",
+    "period_end", "period_end_session_date", "score", "position",
+    "gross_return", "trading_cost", "net_return", "benchmark_return",
+)
+SELECTION_RULE = ("maximize compounded train return among prespecified "
+                  "thresholds; ties choose lower threshold")
+TIMING_RULE = ("training return windows end no later than threshold selection "
+               "close; next-close execution")
 
 
 def validated_thresholds(thresholds: list[float]) -> list[float]:
@@ -120,8 +131,8 @@ def run_walk_forward(
                    "initial_train_periods": initial_train_periods,
                    "test_periods_per_fold": test_periods_per_fold,
                    "cost_bps": cost_bps,
-                   "selection": "maximize compounded train return among prespecified thresholds; ties choose lower threshold",
-                   "timing": "training return windows end no later than threshold selection close; next-close execution"},
+                   "selection": SELECTION_RULE,
+                   "timing": TIMING_RULE},
         "folds": folds,
         "periods": periods,
         "test_strategy": series_metrics([row["net_return"] for row in periods]),
@@ -144,7 +155,7 @@ def write_walk_forward(result: dict, directory: str | Path, *,
     json_path = directory / "walk-forward.json"
     html_path = directory / "index.html"
     with csv_path.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=list(result["periods"][0]))
+        writer = csv.DictWriter(handle, fieldnames=WALK_FORWARD_FIELDS)
         writer.writeheader()
         writer.writerows(result["periods"])
     payload = {key: value for key, value in result.items() if key != "periods"}
@@ -152,6 +163,156 @@ def write_walk_forward(result: dict, directory: str | Path, *,
     payload["synthetic"] = synthetic
     payload["experiment_spec"] = experiment_spec
     payload["periods_sha256"] = sha256_file(csv_path)
-    json_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     write_walk_forward_dashboard(result, payload, html_path)
+    payload["dashboard_sha256"] = sha256_file(html_path)
+    json_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     return json_path, csv_path, html_path
+
+
+def verify_walk_forward(directory: str | Path) -> dict:
+    """Audit saved fold timing, return arithmetic, summaries, and dashboard."""
+    directory = Path(directory)
+    json_path = directory / "walk-forward.json"
+    try:
+        payload = json.loads(json_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{json_path}: invalid JSON: {exc}") from exc
+    config = payload.get("config") if isinstance(payload, dict) else None
+    folds = payload.get("folds") if isinstance(payload, dict) else None
+    if (not isinstance(config, dict) or not isinstance(folds, list) or not folds
+            or any(not isinstance(fold, dict) for fold in folds)
+            or config.get("signal_policy") != SIGNAL_POLICY
+            or config.get("selection") != SELECTION_RULE
+            or config.get("timing") != TIMING_RULE
+            or any(not isinstance(config.get(key), str) or not config[key]
+                   for key in ("symbol", "source", "metric"))
+            or any(type(config.get(key)) is not int or config[key] < minimum
+                   for key, minimum in (("history", 2), ("max_age_days", 0),
+                                        ("initial_train_periods", 2),
+                                        ("test_periods_per_fold", 1)))
+            or type(config.get("cost_bps")) not in (int, float)
+            or not isfinite(config["cost_bps"]) or config["cost_bps"] < 0
+            or type(payload.get("synthetic")) is not bool
+            or (not payload["synthetic"] and not isinstance(payload.get("provenance"), dict))):
+        raise ValueError(f"{json_path}: invalid walk-forward metadata")
+    candidates = config.get("thresholds")
+    if (not isinstance(candidates, list)
+            or any(type(item) not in (int, float) for item in candidates)):
+        raise ValueError(f"{json_path}: invalid threshold candidates")
+    try:
+        ordered = validated_thresholds(candidates)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{json_path}: invalid threshold candidates: {exc}") from exc
+    if candidates != ordered:
+        raise ValueError(f"{json_path}: threshold candidates are not sorted")
+    csv_path = directory / "walk-forward-periods.csv"
+    if (not isinstance(payload.get("periods_sha256"), str)
+            or sha256_file(csv_path) != payload["periods_sha256"]):
+        raise ValueError(f"{csv_path}: walk-forward period hash mismatch")
+    periods = []
+    with csv_path.open(newline="", encoding="utf-8") as handle:
+        reader = csv.DictReader(handle)
+        if reader.fieldnames != list(WALK_FORWARD_FIELDS):
+            raise ValueError(f"{csv_path}: invalid period columns")
+        for line, raw in enumerate(reader, start=2):
+            try:
+                if None in raw or any(raw.get(field) in (None, "")
+                                      for field in WALK_FORWARD_FIELDS):
+                    raise ValueError("malformed period row")
+                row = {key: int(raw[key]) for key in ("fold", "position")}
+                row.update({key: float(raw[key]) for key in
+                            ("chosen_threshold", "score", "gross_return",
+                             "trading_cost", "net_return", "benchmark_return")})
+                row.update({key: parse_timestamp(raw[key]) for key in
+                            ("decision_at", "executed_at", "period_end")})
+                row.update({key: date.fromisoformat(raw[key]) for key in
+                            ("session_date", "period_end_session_date")})
+                if any(not isfinite(row[key]) for key in
+                       ("chosen_threshold", "score", "gross_return",
+                        "trading_cost", "net_return", "benchmark_return")):
+                    raise ValueError("nonfinite period value")
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"{csv_path}:{line}: {exc}") from exc
+            periods.append(row)
+    fold_size = config["test_periods_per_fold"]
+    if len(periods) != len(folds) * fold_size:
+        raise ValueError(f"{csv_path}: period count disagrees with complete folds")
+    previous = None
+    previous_position = 0
+    for row in periods:
+        if (row["position"] not in (0, 1)
+                or not row["decision_at"] < row["executed_at"] < row["period_end"]
+                or row["session_date"] >= row["period_end_session_date"]
+                or (previous is not None and (
+                    row["decision_at"] != previous["executed_at"]
+                    or row["executed_at"] != previous["period_end"]
+                    or row["session_date"] != previous["period_end_session_date"]))
+                or not isclose(row["gross_return"],
+                               row["position"] * row["benchmark_return"],
+                               rel_tol=1e-10, abs_tol=1e-12)
+                or not isclose(row["trading_cost"],
+                               abs(row["position"] - previous_position)
+                               * config["cost_bps"] / 10_000,
+                               rel_tol=1e-10, abs_tol=1e-12)
+                or not isclose(row["net_return"],
+                               row["gross_return"] - row["trading_cost"],
+                               rel_tol=1e-10, abs_tol=1e-12)):
+            raise ValueError(f"{csv_path}: period timing, position cost, or return disagrees")
+        if row["score"] != 0 and row["position"] != int(
+                row["score"] >= row["chosen_threshold"]):
+            raise ValueError(f"{csv_path}: nonzero signal score disagrees with position")
+        previous, previous_position = row, row["position"]
+    previous_train_count = 0
+    for number, fold in enumerate(folds, start=1):
+        selected = periods[(number - 1) * fold_size:number * fold_size]
+        try:
+            chosen_at = parse_timestamp(fold["threshold_chosen_at"])
+            training_end = parse_timestamp(fold["latest_training_period_end"])
+            train_count = fold["train_completed_periods"]
+            chosen = fold["chosen_threshold"]
+            train_return = fold["train_total_return"]
+            first_session = date.fromisoformat(fold["test_first_session"])
+            last_session = date.fromisoformat(fold["test_last_period_end"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError(f"{json_path}: invalid fold {number}: {exc}") from exc
+        prior_eligible = [row["period_end"] for row in periods[:(number - 1) * fold_size]
+                          if row["period_end"] <= chosen_at]
+        if (type(fold.get("fold")) is not int or fold["fold"] != number
+                or type(train_count) is not int
+                or train_count < config["initial_train_periods"]
+                or train_count < previous_train_count
+                or type(chosen) not in (int, float) or chosen not in candidates
+                or type(train_return) not in (int, float) or not isfinite(train_return)
+                or training_end > chosen_at
+                or (prior_eligible and training_end != max(prior_eligible))
+                or chosen_at != selected[0]["decision_at"]
+                or first_session != selected[0]["session_date"]
+                or last_session != selected[-1]["period_end_session_date"]
+                or any(row["fold"] != number or row["chosen_threshold"] != chosen
+                       for row in selected)
+                or fold.get("test_strategy") != series_metrics([
+                    row["net_return"] for row in selected])
+                or fold.get("test_benchmark") != series_metrics([
+                    row["benchmark_return"] for row in selected])):
+            raise ValueError(f"{json_path}: fold {number} timing or metrics disagree")
+        previous_train_count = train_count
+    if (payload.get("test_strategy") != series_metrics([
+            row["net_return"] for row in periods])
+            or payload.get("test_benchmark") != series_metrics([
+                row["benchmark_return"] for row in periods])
+            or type(payload.get("unused_tail_periods")) is not int
+            or not 0 <= payload["unused_tail_periods"] < fold_size):
+        raise ValueError(f"{json_path}: overall test metrics or unused tail disagree")
+    dashboard_bound = "dashboard_sha256" in payload
+    if dashboard_bound:
+        dashboard_path = directory / "index.html"
+        try:
+            actual_hash = sha256_file(dashboard_path)
+        except FileNotFoundError as exc:
+            raise ValueError(f"{dashboard_path}: dashboard is missing") from exc
+        if (not isinstance(payload["dashboard_sha256"], str)
+                or actual_hash != payload["dashboard_sha256"]):
+            raise ValueError(f"{dashboard_path}: dashboard hash mismatch")
+    return {"symbol": config["symbol"], "folds": len(folds),
+            "periods": len(periods), "synthetic": payload["synthetic"],
+            "dashboard_verified": dashboard_bound}
