@@ -545,6 +545,26 @@ def _load_report(directory: str | Path) -> dict:
                                           if observation_trace is not None else None)}
 
 
+def verify_report(directory: str | Path) -> dict:
+    """Audit one ordinary report's machine-readable ledgers without another market."""
+    report = _load_report(directory)
+    ledgers = ["periods"]
+    for name, present in (
+        ("coverage", report["coverage"] is not None),
+        ("market_closes", report["market_trace_sha256"] is not None),
+        ("observations_trace", report["observation_trace_sha256"] is not None),
+    ):
+        if present:
+            ledgers.append(name)
+    return {"symbol": report["config"]["symbol"],
+            "periods": len(report["rows"]),
+            "test_periods": len(report["test_rows"]),
+            "synthetic": report["config"]["synthetic"],
+            "verified_ledgers": ledgers,
+            "momentum": report["momentum"] is not None,
+            "delayed_attention": report["control"] is not None}
+
+
 def _pct(value: float | int | None) -> str:
     return "—" if value is None else f"{value * 100:+.2f}%"
 

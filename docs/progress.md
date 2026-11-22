@@ -126,11 +126,15 @@
 - The read-only `coverage-verify` command checks saved coverage-only JSON and
   both CSV ledgers, recomputing classification and summary totals without raw
   provider files, including header-only observation traces.
+- The read-only `report-verify` command checks one ordinary report without a
+  second market or raw source files, reusing the cross-market audit of return,
+  coverage, market-close, and normalized observation ledgers, baselines,
+  performance metrics, and position activity.
 
 ## Next valuable work
 
-1. Add a read-only verifier for a single ordinary report so its return,
-   baseline, coverage, and source-trace audits can run without a second market.
+1. Bind ordinary dashboard HTML to the verified report metadata so a saved
+   report check can also detect a replaced or stale rendered dashboard.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are

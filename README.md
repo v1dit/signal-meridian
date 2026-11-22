@@ -26,8 +26,16 @@ Generate a synthetic example and open the report locally:
 
 ```sh
 PYTHONPATH=src python3 -m indicator_lab.cli demo
+PYTHONPATH=src python3 -m indicator_lab.cli report-verify --report reports/generated
 open reports/generated/index.html
 ```
+
+`report-verify` checks a saved ordinary report's hash-bound return, coverage,
+market-close, and normalized observation ledgers when present. It recomputes
+the strategy, available baselines, summary metrics, and position activity. It
+reads without changing the report or requiring the original source files. It
+checks internal consistency, not whether a provider supplied authentic data or timestamps;
+the rendered HTML and original provider files are outside this audit.
 
 Run on your own exports:
 

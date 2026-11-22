@@ -7,7 +7,7 @@ from pathlib import Path
 from .backtest import run_backtest
 from .baselines import aligned_momentum_ledger
 from .calendar import load_calendar, validate_market_calendar
-from .compare import compare_reports
+from .compare import compare_reports, verify_report
 from .controls import delayed_attention_control
 from .coverage import analyze_coverage, write_coverage_diagnostic
 from .coverage_verify import verify_coverage_diagnostic
@@ -160,6 +160,9 @@ def main(argv: list[str] | None = None) -> int:
     compare.add_argument("--us", type=Path, required=True, help="US report directory")
     compare.add_argument("--india", type=Path, required=True, help="India report directory")
     compare.add_argument("--out", type=Path, required=True)
+    report_verify = commands.add_parser(
+        "report-verify", help="check one saved ordinary report without source files")
+    report_verify.add_argument("--report", type=Path, required=True)
     walk = commands.add_parser("walk-forward", help="past-only threshold selection on imported data")
     walk.add_argument("--market", type=Path, required=True)
     walk.add_argument("--observations", type=Path, required=True)
@@ -277,6 +280,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "compare":
             for output in compare_reports(args.us, args.india, args.out):
                 print(output.resolve())
+            return 0
+        if args.command == "report-verify":
+            result = verify_report(args.report)
+            kind = " (synthetic)" if result["synthetic"] else ""
+            print(f"Verified {result['symbol']}{kind}: {result['periods']} return periods "
+                  f"({result['test_periods']} test); "
+                  f"ledgers: {', '.join(result['verified_ledgers'])}")
             return 0
         if args.command == "coverage-verify":
             payload = verify_coverage_diagnostic(args.report)
