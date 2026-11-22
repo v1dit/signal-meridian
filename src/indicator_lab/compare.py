@@ -581,9 +581,8 @@ def _pct(value: float | int | None) -> str:
     return "—" if value is None else f"{value * 100:+.2f}%"
 
 
-def compare_reports(us_directory: str | Path, india_directory: str | Path,
-                    output_directory: str | Path) -> tuple[Path, Path]:
-    us, india = _load_report(us_directory), _load_report(india_directory)
+def _comparison_payload(us: dict, india: dict) -> dict:
+    """Recompute matched-window results from two audited source reports."""
     if (us["control"] is None) != (india["control"] is None):
         raise ValueError("source reports differ in delayed-control availability; rerun both reports")
     if (us["momentum"] is None) != (india["momentum"] is None):
@@ -685,11 +684,67 @@ def compare_reports(us_directory: str | Path, india_directory: str | Path,
         "activity_definition": "long exposure, position changes, and recorded cost charges on selected complete test intervals; opening position comes from the preceding source-report period",
         "interpretation": "Local-currency returns on each exchange's own sessions; no FX conversion or matched-day claim",
     }
+    return comparison
+
+
+def _matches_comparison(actual: object, expected: object) -> bool:
+    if type(actual) is not type(expected):
+        return False
+    if isinstance(expected, dict):
+        return (actual.keys() == expected.keys()
+                and all(_matches_comparison(actual[key], value)
+                        for key, value in expected.items()))
+    if isinstance(expected, list):
+        return (len(actual) == len(expected)
+                and all(_matches_comparison(left, right)
+                        for left, right in zip(actual, expected)))
+    if isinstance(expected, float):
+        return isfinite(actual) and isclose(actual, expected, rel_tol=1e-10, abs_tol=1e-12)
+    return actual == expected
+
+
+def verify_comparison(directory: str | Path, us_directory: str | Path,
+                      india_directory: str | Path) -> dict:
+    """Recompute a saved comparison and check its bound dashboard without writes."""
+    us, india = _load_report(us_directory), _load_report(india_directory)
+    expected = _comparison_payload(us, india)
+    directory = Path(directory)
+    json_path = directory / "comparison.json"
+    try:
+        saved = json.loads(json_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{json_path}: invalid JSON: {exc}") from exc
+    dashboard_bound = isinstance(saved, dict) and "dashboard_sha256" in saved
+    body = ({key: value for key, value in saved.items() if key != "dashboard_sha256"}
+            if isinstance(saved, dict) else saved)
+    if not _matches_comparison(body, expected):
+        raise ValueError(f"{json_path}: comparison or source report hashes disagree")
+    if dashboard_bound:
+        dashboard_path = directory / "index.html"
+        try:
+            actual_hash = sha256_file(dashboard_path)
+        except FileNotFoundError as exc:
+            raise ValueError(f"{dashboard_path}: dashboard is missing") from exc
+        if (not isinstance(saved["dashboard_sha256"], str)
+                or actual_hash != saved["dashboard_sha256"]):
+            raise ValueError(f"{dashboard_path}: dashboard hash mismatch")
+    return {"window": expected["window"],
+            "symbols": (expected["markets"]["us"]["symbol"],
+                        expected["markets"]["india"]["symbol"]),
+            "synthetic": expected["synthetic"],
+            "dashboard_verified": dashboard_bound}
+
+
+def compare_reports(us_directory: str | Path, india_directory: str | Path,
+                    output_directory: str | Path) -> tuple[Path, Path]:
+    us, india = _load_report(us_directory), _load_report(india_directory)
+    comparison = _comparison_payload(us, india)
+    results = comparison["markets"]
+    start, end = comparison["window"]["start"], comparison["window"]["end"]
+    synthetic = comparison["synthetic"]
     output_directory = Path(output_directory)
     output_directory.mkdir(parents=True, exist_ok=True)
     json_path, html_path = output_directory / "comparison.json", output_directory / "index.html"
-    json_path.write_text(json.dumps(comparison, indent=2) + "\n", encoding="utf-8")
-
     cards = []
     for label, caption in (("us", "United States"), ("india", "India")):
         item = results[label]
@@ -800,4 +855,6 @@ h1 {{font-size:clamp(54px,8vw,102px);line-height:.89;letter-spacing:-.07em;font-
 <section class="notes"><div><div class="eyebrow">01 / What is comparable</div><h2>A fixed research rule.</h2><p>Source, metric, signal policy, history, stale-data limit, threshold, cost, and test start match across the two reports. Each strategy period's source times, position, cost, and return are checked before results are recomputed on complete test intervals inside the shared date window.</p></div>
 <div><div class="eyebrow">02 / What remains open</div><h2>Different market clocks.</h2><p>Session counts can differ. Returns remain in USD and INR, without FX conversion or same-day pairing. Shown source coverage uses the selected return intervals only; representativeness, company mapping, adjusted prices, and survivorship require separate review. Matching settings alone do not prove transferability.</p></div></section>
 <footer><span>Indicator Lab · research comparison</span><span>Source hashes and full metrics: comparison.json</span></footer></main></body></html>""", encoding="utf-8")
+    comparison["dashboard_sha256"] = sha256_file(html_path)
+    json_path.write_text(json.dumps(comparison, indent=2) + "\n", encoding="utf-8")
     return json_path, html_path

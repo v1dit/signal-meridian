@@ -136,11 +136,15 @@
 - Standalone coverage metadata also binds its HTML dashboard by SHA-256.
   `coverage-verify` detects a missing or changed page while allowing older
   reports to identify the page as unbound.
+- `compare-verify` recomputes a saved cross-market comparison from its two
+  audited source reports, checking the fixed settings, shared window, all
+  metrics, source report hashes, and the hash-bound HTML dashboard without
+  writing files.
 
 ## Next valuable work
 
-1. Add read-only integrity verification for a saved cross-market comparison,
-   including its source report hashes and rendered dashboard.
+1. Add read-only verification for a saved sensitivity grid, including its
+   matched-window metrics and rendered dashboard.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.
 3. Add AWS infrastructure only after an account, region, and cost budget are

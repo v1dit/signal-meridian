@@ -7,7 +7,7 @@ from pathlib import Path
 from .backtest import run_backtest
 from .baselines import aligned_momentum_ledger
 from .calendar import load_calendar, validate_market_calendar
-from .compare import compare_reports, verify_report
+from .compare import compare_reports, verify_comparison, verify_report
 from .controls import delayed_attention_control
 from .coverage import analyze_coverage, write_coverage_diagnostic
 from .coverage_verify import verify_coverage_diagnostic
@@ -160,6 +160,11 @@ def main(argv: list[str] | None = None) -> int:
     compare.add_argument("--us", type=Path, required=True, help="US report directory")
     compare.add_argument("--india", type=Path, required=True, help="India report directory")
     compare.add_argument("--out", type=Path, required=True)
+    compare_verify = commands.add_parser(
+        "compare-verify", help="audit a saved comparison against its source reports")
+    compare_verify.add_argument("--report", type=Path, required=True)
+    compare_verify.add_argument("--us", type=Path, required=True, help="US report directory")
+    compare_verify.add_argument("--india", type=Path, required=True, help="India report directory")
     report_verify = commands.add_parser(
         "report-verify", help="check one saved ordinary report without source files")
     report_verify.add_argument("--report", type=Path, required=True)
@@ -280,6 +285,14 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "compare":
             for output in compare_reports(args.us, args.india, args.out):
                 print(output.resolve())
+            return 0
+        if args.command == "compare-verify":
+            result = verify_comparison(args.report, args.us, args.india)
+            kind = " (synthetic)" if result["synthetic"] else ""
+            print(f"Verified comparison{kind}: {result['symbols'][0]} / "
+                  f"{result['symbols'][1]}, {result['window']['start']} to "
+                  f"{result['window']['end']}; dashboard: "
+                  f"{'verified' if result['dashboard_verified'] else 'unbound'}")
             return 0
         if args.command == "report-verify":
             result = verify_report(args.report)

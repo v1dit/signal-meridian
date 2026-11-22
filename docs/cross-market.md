@@ -27,6 +27,10 @@ PYTHONPATH=src python3 -m indicator_lab.cli run \
 PYTHONPATH=src python3 -m indicator_lab.cli compare \
   --us reports/generated/us --india reports/generated/india \
   --out reports/generated/us-india
+
+PYTHONPATH=src python3 -m indicator_lab.cli compare-verify \
+  --report reports/generated/us-india \
+  --us reports/generated/us --india reports/generated/india
 ```
 
 The comparison verifies each source period ledger's hash, checks matching
@@ -35,6 +39,12 @@ currencies. It selects complete out-of-sample return intervals inside the
 shared local-date window, then recomputes strategy, local benchmark, price
 momentum, and delayed-attention control metrics for each market. The output is
 `comparison.json` and an offline `index.html` dashboard.
+`compare-verify` rereads both source reports and recomputes the comparison
+without changing files. It checks the saved settings, window, metrics, activity,
+coverage, and exact source report hashes. It also checks the dashboard against
+the digest in `comparison.json`; older comparisons without a digest display
+`dashboard: unbound`. The verifier checks local consistency, not provider
+authenticity or when the original test outcomes were first inspected.
 
 Before selecting a shared window, comparison validates the strategy's
 hash-bound return ledger: each populated signal source must have been observed

@@ -9,7 +9,7 @@ from pathlib import Path
 
 from indicator_lab.backtest import run_backtest
 from indicator_lab.cli import main
-from indicator_lab.compare import compare_reports
+from indicator_lab.compare import compare_reports, verify_comparison
 from indicator_lab.controls import delayed_attention_control
 from indicator_lab.models import BacktestRow, MarketBar, Signal
 from indicator_lab.provenance import sha256_file
@@ -208,6 +208,56 @@ class CompareTests(unittest.TestCase):
         self.assertTrue((self.output / "index.html").exists())
         payload = json.loads((self.output / "comparison.json").read_text())
         self.assertIsNotNone(payload["markets"]["us"]["coverage"])
+
+    def test_verifies_saved_comparison_without_writing(self):
+        self.write_sources(include_coverage=True, include_control=True,
+                           include_momentum=True)
+        compare_reports(self.us, self.india, self.output)
+        before = {path.name: sha256_file(path) for path in self.output.iterdir()}
+        payload = json.loads((self.output / "comparison.json").read_text())
+        self.assertEqual(payload["dashboard_sha256"],
+                         sha256_file(self.output / "index.html"))
+        result = verify_comparison(self.output, self.us, self.india)
+        self.assertEqual(result["symbols"], ("ABC", "XYZ"))
+        self.assertTrue(result["dashboard_verified"])
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(main(["compare-verify", "--report", str(self.output),
+                                   "--us", str(self.us), "--india", str(self.india)]), 0)
+        self.assertIn("dashboard: verified", output.getvalue())
+        self.assertEqual(before, {path.name: sha256_file(path)
+                                  for path in self.output.iterdir()})
+
+    def test_verifier_rejects_changed_results_and_source_report(self):
+        compare_reports(self.us, self.india, self.output)
+        comparison_path = self.output / "comparison.json"
+        payload = json.loads(comparison_path.read_text())
+        payload["markets"]["us"]["strategy"]["total_return"] = 0.99
+        comparison_path.write_text(json.dumps(payload))
+        with self.assertRaisesRegex(ValueError, "comparison or source report hashes disagree"):
+            verify_comparison(self.output, self.us, self.india)
+        compare_reports(self.us, self.india, self.output)
+        source_summary = self.us / "summary.json"
+        source_summary.write_text(source_summary.read_text() + "\n")
+        with self.assertRaisesRegex(ValueError, "comparison or source report hashes disagree"):
+            verify_comparison(self.output, self.us, self.india)
+
+    def test_verifier_rejects_changed_or_missing_dashboard(self):
+        compare_reports(self.us, self.india, self.output)
+        dashboard = self.output / "index.html"
+        dashboard.write_text("<h1>Stale comparison</h1>")
+        with self.assertRaisesRegex(ValueError, "dashboard hash mismatch"):
+            verify_comparison(self.output, self.us, self.india)
+        dashboard.unlink()
+        with self.assertRaisesRegex(ValueError, "dashboard is missing"):
+            verify_comparison(self.output, self.us, self.india)
+
+    def test_verifier_identifies_legacy_unbound_dashboard(self):
+        compare_reports(self.us, self.india, self.output)
+        comparison_path = self.output / "comparison.json"
+        payload = json.loads(comparison_path.read_text())
+        del payload["dashboard_sha256"]
+        comparison_path.write_text(json.dumps(payload))
+        self.assertFalse(verify_comparison(self.output, self.us, self.india)["dashboard_verified"])
 
     def test_compares_hash_bound_coverage_on_shared_return_periods(self):
         self.write_sources(include_coverage=True)
