@@ -44,6 +44,21 @@ saved test ledger does not include every training candidate's return or the
 original market and observation files, so this check cannot independently
 prove that the chosen threshold won its training fold or that source hashes
 still match those original files.
+When the original imported inputs are available, pass all four paths to replay
+the full analysis and check the saved folds against the manifest-bound data:
+
+```sh
+PYTHONPATH=src python3 -m indicator_lab.cli walk-forward-verify \
+  --report reports/generated/walk-forward \
+  --market data/raw/market.csv --observations data/raw/observations.csv \
+  --calendar data/raw/calendar.csv --manifest data/raw/manifest.json
+```
+
+Source replay verifies the manifest's exact CSV hashes and recomputes every
+candidate's past-only training return, threshold selection, test period, and
+fold summary. It does not authenticate a provider's claims or prove that the
+experiment plan preceded inspection of outcomes. All four inputs are required
+for this deeper check; synthetic reports have no imported manifest to replay.
 When supplied, the experiment spec and its exact digest are included in the
 JSON; otherwise `experiment_spec` is `null`.
 

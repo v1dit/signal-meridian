@@ -8,11 +8,12 @@ from math import isclose, isfinite
 from pathlib import Path
 
 from .backtest import run_backtest
-from .io import parse_timestamp
+from .calendar import load_calendar, validate_market_calendar
+from .io import load_market, load_observations, parse_timestamp
 from .metrics import series_metrics
 from .models import BacktestRow, MarketBar, Signal
-from .provenance import sha256_file
-from .signals import SIGNAL_POLICY
+from .provenance import load_manifest, sha256_file
+from .signals import SIGNAL_POLICY, build_spike_signals
 from .walkforward_dashboard import write_walk_forward_dashboard
 
 WALK_FORWARD_FIELDS = (
@@ -169,8 +170,14 @@ def write_walk_forward(result: dict, directory: str | Path, *,
     return json_path, csv_path, html_path
 
 
-def verify_walk_forward(directory: str | Path) -> dict:
-    """Audit saved fold timing, return arithmetic, summaries, and dashboard."""
+def verify_walk_forward(
+    directory: str | Path, *,
+    market_path: str | Path | None = None,
+    observations_path: str | Path | None = None,
+    calendar_path: str | Path | None = None,
+    manifest_path: str | Path | None = None,
+) -> dict:
+    """Audit saved folds; optionally replay exact hash-bound imported inputs."""
     directory = Path(directory)
     json_path = directory / "walk-forward.json"
     try:
@@ -210,6 +217,7 @@ def verify_walk_forward(directory: str | Path) -> dict:
             or sha256_file(csv_path) != payload["periods_sha256"]):
         raise ValueError(f"{csv_path}: walk-forward period hash mismatch")
     periods = []
+    csv_rows = []
     with csv_path.open(newline="", encoding="utf-8") as handle:
         reader = csv.DictReader(handle)
         if reader.fieldnames != list(WALK_FORWARD_FIELDS):
@@ -234,6 +242,7 @@ def verify_walk_forward(directory: str | Path) -> dict:
             except (TypeError, ValueError) as exc:
                 raise ValueError(f"{csv_path}:{line}: {exc}") from exc
             periods.append(row)
+            csv_rows.append(raw)
     fold_size = config["test_periods_per_fold"]
     if len(periods) != len(folds) * fold_size:
         raise ValueError(f"{csv_path}: period count disagrees with complete folds")
@@ -313,6 +322,50 @@ def verify_walk_forward(directory: str | Path) -> dict:
         if (not isinstance(payload["dashboard_sha256"], str)
                 or actual_hash != payload["dashboard_sha256"]):
             raise ValueError(f"{dashboard_path}: dashboard hash mismatch")
+    source_paths = (market_path, observations_path, calendar_path, manifest_path)
+    if any(path is not None for path in source_paths) and not all(
+            path is not None for path in source_paths):
+        raise ValueError("source replay requires market, observations, calendar, and manifest")
+    source_replayed = all(path is not None for path in source_paths)
+    if source_replayed:
+        if payload["synthetic"]:
+            raise ValueError("source replay with a manifest requires an imported-data report")
+        manifest = load_manifest(
+            manifest_path, market_path=market_path,
+            observations_path=observations_path, calendar_path=calendar_path,
+        )
+        if manifest != payload["provenance"]:
+            raise ValueError(f"{json_path}: source manifest differs from report provenance")
+        bars = load_market(market_path)
+        observations = load_observations(observations_path)
+        sessions = load_calendar(
+            calendar_path, exchange=manifest["calendar"]["exchange"],
+            timezone=manifest["calendar"]["timezone"],
+        )
+        session_dates = validate_market_calendar(
+            bars, sessions, symbol=config["symbol"])
+        signals = build_spike_signals(
+            bars, observations, symbol=config["symbol"], source=config["source"],
+            metric=config["metric"], history=config["history"],
+            max_age_days=config["max_age_days"],
+        )
+        replay = run_walk_forward(
+            bars, signals, symbol=config["symbol"], source=config["source"],
+            metric=config["metric"], history=config["history"],
+            max_age_days=config["max_age_days"], thresholds=candidates,
+            initial_train_periods=config["initial_train_periods"],
+            test_periods_per_fold=fold_size, cost_bps=config["cost_bps"],
+            session_dates=session_dates,
+        )
+        expected_rows = [{field: str(row[field]) for field in WALK_FORWARD_FIELDS}
+                         for row in replay["periods"]]
+        expected_summary = {key: value for key, value in replay.items()
+                            if key != "periods"}
+        if (csv_rows != expected_rows
+                or any(payload.get(key) != value
+                       for key, value in expected_summary.items())):
+            raise ValueError(f"{directory}: saved folds disagree with source replay")
     return {"symbol": config["symbol"], "folds": len(folds),
             "periods": len(periods), "synthetic": payload["synthetic"],
-            "dashboard_verified": dashboard_bound}
+            "dashboard_verified": dashboard_bound,
+            "source_replayed": source_replayed}

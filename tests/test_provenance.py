@@ -132,6 +132,47 @@ class ProvenanceTests(unittest.TestCase):
         self.assertIn("IMPORTED DATA · VERIFY SOURCE CLAIMS", html)
         self.assertIn("Example &lt;script&gt;alert(1)&lt;/script&gt; export", html)
         self.assertNotIn("<script>alert(1)</script>", html)
+        before = {path.name: sha256_file(path) for path in self.output.iterdir()}
+        replayed = verify_walk_forward(
+            self.output, market_path=self.market, observations_path=self.observations,
+            calendar_path=self.calendar, manifest_path=self.manifest_path,
+        )
+        self.assertTrue(replayed["source_replayed"])
+        with contextlib.redirect_stdout(io.StringIO()) as text:
+            self.assertEqual(main([
+                "walk-forward-verify", "--report", str(self.output),
+                "--market", str(self.market), "--observations", str(self.observations),
+                "--calendar", str(self.calendar), "--manifest", str(self.manifest_path),
+            ]), 0)
+        self.assertIn("sources: replayed", text.getvalue())
+        self.assertEqual(before, {path.name: sha256_file(path)
+                                  for path in self.output.iterdir()})
+
+    def test_walk_forward_replay_checks_training_choice_and_source_hashes(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main([
+                "walk-forward", "--market", str(self.market),
+                "--observations", str(self.observations),
+                "--calendar", str(self.calendar), "--manifest", str(self.manifest_path),
+                "--symbol", "ABC", "--source", "trends", "--metric", "interest",
+                "--history", "2", "--initial-train-periods", "2",
+                "--test-periods-per-fold", "2", "--out", str(self.output),
+            ]), 0)
+        options = dict(market_path=self.market, observations_path=self.observations,
+                       calendar_path=self.calendar, manifest_path=self.manifest_path)
+        metadata_path = self.output / "walk-forward.json"
+        payload = json.loads(metadata_path.read_text())
+        original_train_return = payload["folds"][0]["train_total_return"]
+        payload["folds"][0]["train_total_return"] = 0.99
+        metadata_path.write_text(json.dumps(payload))
+        self.assertFalse(verify_walk_forward(self.output)["source_replayed"])
+        with self.assertRaisesRegex(ValueError, "saved folds disagree with source replay"):
+            verify_walk_forward(self.output, **options)
+        payload["folds"][0]["train_total_return"] = original_train_return
+        metadata_path.write_text(json.dumps(payload))
+        self.market.write_text(self.market.read_text() + "\n")
+        with self.assertRaisesRegex(ValueError, "SHA-256 does not match manifest"):
+            verify_walk_forward(self.output, **options)
 
     def test_sensitivity_imported_path_requires_split_and_records_provenance(self):
         arguments = [

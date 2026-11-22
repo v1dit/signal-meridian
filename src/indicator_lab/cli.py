@@ -182,6 +182,10 @@ def main(argv: list[str] | None = None) -> int:
     walk_verify = commands.add_parser(
         "walk-forward-verify", help="audit saved walk-forward folds and dashboard")
     walk_verify.add_argument("--report", type=Path, required=True)
+    walk_verify.add_argument("--market", type=Path)
+    walk_verify.add_argument("--observations", type=Path)
+    walk_verify.add_argument("--calendar", type=Path)
+    walk_verify.add_argument("--manifest", type=Path)
     walk_spec = commands.add_parser(
         "walk-forward-spec-create", help="record walk-forward candidates and input hashes without testing")
     walk_spec.add_argument("--market", type=Path, required=True)
@@ -323,11 +327,16 @@ def main(argv: list[str] | None = None) -> int:
                   f"{'verified' if result['dashboard_verified'] else 'unbound'}")
             return 0
         if args.command == "walk-forward-verify":
-            result = verify_walk_forward(args.report)
+            result = verify_walk_forward(
+                args.report, market_path=args.market,
+                observations_path=args.observations,
+                calendar_path=args.calendar, manifest_path=args.manifest,
+            )
             kind = " (synthetic)" if result["synthetic"] else ""
             print(f"Verified {result['symbol']}{kind}: {result['folds']} complete folds, "
                   f"{result['periods']} test periods; dashboard: "
-                  f"{'verified' if result['dashboard_verified'] else 'unbound'}")
+                  f"{'verified' if result['dashboard_verified'] else 'unbound'}; "
+                  f"sources: {'replayed' if result['source_replayed'] else 'not checked'}")
             return 0
         if args.command in {"coverage", "coverage-demo"}:
             synthetic = args.command == "coverage-demo"

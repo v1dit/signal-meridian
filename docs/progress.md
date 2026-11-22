@@ -148,11 +148,14 @@
   cutoff timing, costs, period returns, fold and overall metrics, and the
   hash-bound dashboard. It cannot independently reproduce candidate training
   scores or authenticate original source data from the saved test ledger.
+- Optional four-file source replay checks a walk-forward report against its
+  imported manifest's exact market, observation, and calendar hashes, then
+  reruns all candidate training scores, threshold choices, and test folds.
 
 ## Next valuable work
 
-1. Add optional source-file replay to walk-forward verification so candidate
-   training scores and selected thresholds can be checked against the original
+1. Add optional source-file replay to sensitivity verification so aggregate
+   grid metrics can be independently recalculated from the original
    hash-bound imported inputs.
 2. Add live provider adapters only after checking current APIs, terms,
    credentials, and rate limits.

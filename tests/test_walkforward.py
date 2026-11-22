@@ -99,6 +99,8 @@ class WalkForwardTests(unittest.TestCase):
             self.assertIn("dashboard: verified", text.getvalue())
             self.assertEqual(before, {path.name: sha256_file(path)
                                       for path in output.iterdir()})
+            with self.assertRaisesRegex(ValueError, "requires market, observations"):
+                verify_walk_forward(output, market_path=Path(folder) / "data" / "market.csv")
 
     def test_rejects_rehashed_bad_return_and_future_training_cutoff(self):
         with tempfile.TemporaryDirectory() as folder:
