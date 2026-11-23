@@ -63,6 +63,18 @@ class WalkForwardTests(unittest.TestCase):
         self.assertAlmostEqual(first["net_return"], first["gross_return"] - 0.001)
         self.assertEqual(result["periods"][1]["trading_cost"], 0.0)
 
+    def test_rejects_signals_from_a_different_source_or_metric(self):
+        bars = sample_bars([100, 101, 102, 103, 104, 105, 106, 107, 108])
+        signals = sample_signals(bars)
+        signals[3] = Signal("ABC", bars[3].close_at, "reddit", "mention_count",
+                            bars[3].close_at, bars[3].close_at, 50.0, 1.0)
+        with self.assertRaisesRegex(ValueError, "different source or metric"):
+            run_walk_forward(
+                bars, signals, symbol="ABC", source="trends", metric="interest",
+                history=2, max_age_days=7, thresholds=[0.0],
+                initial_train_periods=2, test_periods_per_fold=2, cost_bps=10,
+            )
+
     def test_demo_cli_writes_auditable_synthetic_results(self):
         with tempfile.TemporaryDirectory() as folder:
             output = Path(folder) / "report"

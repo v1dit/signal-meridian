@@ -61,6 +61,10 @@ def run_walk_forward(
         raise ValueError("initial_train_periods must be >=2 and test_periods_per_fold >=1")
     if cost_bps < 0 or not isfinite(cost_bps):
         raise ValueError("cost_bps must be finite and nonnegative")
+    symbol, source, metric = symbol.upper(), source.lower(), metric.lower()
+    if any((signal.source, signal.metric) != (source, metric)
+           for signal in signals if signal.symbol == symbol):
+        raise ValueError("walk-forward signals contain a different source or metric")
     candidates = validated_thresholds(thresholds)
     by_threshold = {
         threshold: run_backtest(

@@ -21,7 +21,8 @@
 - US–India report comparison with matched rule settings, a shared test window,
   source-ledger hashes, local-currency metrics, and an offline dashboard.
 - Expanding-window walk-forward threshold selection with completed-return
-  cutoffs, fold transition costs, and auditable JSON/CSV output.
+  cutoffs, fold transition costs, exact signal source/metric checks, and
+  auditable JSON/CSV output.
 - Offline walk-forward dashboard showing out-of-sample equity, every fold's
   selection and training cutoff, source provenance, and spec/ledger hashes.
 - Point-in-time price-momentum baseline aligned with signal periods and charged
