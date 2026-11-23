@@ -166,6 +166,9 @@
 - Optional four-file source replay rebuilds a standalone coverage diagnostic
   from its imported manifest-bound inputs, including header-only observations,
   then checks every saved artifact byte for byte without modifying the report.
+- A research report template records the fixed hypothesis, data lineage,
+  point-in-time rule, all train/test results and controls, verification evidence,
+  and limitations without presenting synthetic outputs as real findings.
 
 ## Next valuable work
 

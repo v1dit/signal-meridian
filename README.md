@@ -119,3 +119,6 @@ outcomes. Pass it to `run --spec`, `sensitivity --spec`, or
 
 See [the research plan](docs/research-plan.md) for methodology and upcoming work.
 
+Use the [research report template](docs/research-report-template.md) to write up
+an imported-data study without treating synthetic examples as market evidence.
+
