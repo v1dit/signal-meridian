@@ -26,8 +26,9 @@ post and comment fields such as IDs, title/body, subreddit, and creation time
 
 The importer validates time order, discards removed or spam records, and uses
 the earliest captured version of a duplicate ID so later edits cannot rewrite
-an earlier signal. It does not write post text, authors, or IDs to the
-normalized observations CSV.
+an earlier signal. It rejects duplicate IDs with conflicting creation times or
+subreddits, which would make a daily count ambiguous. It does not write post
+text, authors, or IDs to the normalized observations CSV.
 
 ## Company mapping
 

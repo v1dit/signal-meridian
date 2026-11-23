@@ -106,6 +106,20 @@ class RedditImportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "assigned more than once"):
             convert_reddit_capture(self.input, self.mapping, self.output)
 
+    def test_conflicting_creation_time_or_subreddit_for_one_id_is_rejected(self):
+        first = {"kind": "post", "id": "t3_a", "created_at": "2026-01-05T10:00:00Z",
+                 "captured_at": "2026-01-05T10:05:00Z", "subreddit": "stocks",
+                 "title": "$AAPL", "body": ""}
+        for change in ({"created_at": "2026-01-04T10:00:00Z"},
+                       {"subreddit": "wallstreetbets"}):
+            with self.subTest(change=change):
+                second = {**first, **change,
+                          "captured_at": "2026-01-06T10:00:00Z"}
+                self.write_items([first, second])
+                with self.assertRaisesRegex(ValueError, "conflicting duplicate ID metadata"):
+                    convert_reddit_capture(self.input, self.mapping, self.output)
+                self.assertFalse(self.output.exists())
+
     def test_cli_imports_authorized_capture(self):
         self.write_items([{"kind": "post", "id": "t3_a", "created_at": "2026-01-05T10:00:00Z",
                            "captured_at": "2026-01-06T00:00:00Z", "subreddit": "stocks",

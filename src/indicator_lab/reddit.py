@@ -119,12 +119,16 @@ def _read_items(path: str | Path) -> tuple[list[dict], int, dict[date, datetime]
                           "captured": captured, "text": title + "\n" + body,
                           "subreddit": subreddit.strip().lower(),
                           "removed": item.get("removed", False), "spam": item.get("spam", False)}
+            previous = earliest.get(identifier)
+            if previous is not None and any(normalized[key] != previous[key]
+                                            for key in ("kind", "created", "subreddit")):
+                raise ValueError(f"{path}:{line}: conflicting duplicate ID metadata for {identifier}")
             created_day = created.date()
             latest_capture_by_day[created_day] = max(
                 captured, latest_capture_by_day.get(created_day, captured))
-            if identifier in earliest:
+            if previous is not None:
                 duplicates += 1
-                if captured >= earliest[identifier]["captured"]:
+                if captured >= previous["captured"]:
                     continue
             earliest[identifier] = normalized
     return list(earliest.values()), duplicates, latest_capture_by_day

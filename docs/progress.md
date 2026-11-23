@@ -16,8 +16,8 @@
 - Google Trends Explore CSV importer that records the actual capture time,
   skips incomplete periods, rejects censored values, and preserves hashes.
 - Offline Reddit JSONL importer for explicit company aliases and sampled daily
-  mention counts, with duplicate handling and availability delayed until the
-  last capture of any record created that UTC day.
+  mention counts, with duplicate identity checks and availability delayed
+  until the last capture of any record created that UTC day.
 - Exchange session calendar validation for imported data, with exact closes,
   missing-session detection, and local-date train/test splits.
 - US–India report comparison with matched rule settings, a shared test window,
