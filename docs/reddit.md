@@ -56,9 +56,12 @@ PYTHONPATH=src python3 -m indicator_lab.cli reddit-import \
 
 The output uses `source=reddit` and `metric=mention_count`. Counts are grouped
 by UTC creation date. A bucket cannot become available before the UTC day ends
-or before its last included record was captured. Incomplete current days are
-skipped. The metadata sidecar records input, mapping, and output hashes; it
-also reports duplicate, unmatched, excluded, and incomplete counts.
+or before the last capture of **any** record created that day, including
+unmatched, excluded, or duplicate records. This avoids treating a daily sample
+count as final before later captured records from the same creation day arrive.
+Incomplete current days are skipped. The metadata sidecar records input,
+mapping, and output hashes; it also reports duplicate, unmatched, excluded,
+and incomplete counts.
 
 These are **observed capture counts**, not a census of Reddit discussion.
 Missing collection windows, deleted content, search ranking, subreddit choice,

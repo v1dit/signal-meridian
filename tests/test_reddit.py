@@ -55,7 +55,26 @@ class RedditImportTests(unittest.TestCase):
         self.assertEqual(metadata["skipped_incomplete_symbol_days"], 1)
         self.assertEqual(metadata["subreddits"], ["stocks", "wallstreetbets"])
         self.assertEqual(next(item for item in observations if item.symbol == "AAPL").available_at.isoformat(),
-                         "2026-01-06T01:00:00+00:00")
+                         "2026-01-06T09:00:00+00:00")
+        self.assertEqual(next(item for item in observations if item.symbol == "MSFT").available_at.isoformat(),
+                         "2026-01-06T09:00:00+00:00")
+
+    def test_late_unmatched_capture_delays_the_daily_sample_count(self):
+        self.write_items([
+            {"kind": "post", "id": "t3_a", "created_at": "2026-01-05T10:00:00Z",
+             "captured_at": "2026-01-05T10:05:00Z", "subreddit": "stocks",
+             "title": "$AAPL", "body": ""},
+            {"kind": "post", "id": "t3_b", "created_at": "2026-01-05T11:00:00Z",
+             "captured_at": "2026-01-06T04:00:00Z", "subreddit": "stocks",
+             "title": "Unrelated discussion", "body": ""},
+        ])
+        metadata = convert_reddit_capture(self.input, self.mapping, self.output)
+        observations = load_observations(self.output)
+        self.assertEqual(len(observations), 1)
+        self.assertEqual(observations[0].value, 1)
+        self.assertEqual(observations[0].available_at.isoformat(),
+                         "2026-01-06T04:00:00+00:00")
+        self.assertEqual(metadata["unmatched_records"], 1)
 
     def test_alias_boundaries_and_removed_posts(self):
         self.write_items([

@@ -4,7 +4,7 @@ import csv
 import json
 import re
 from collections import defaultdict
-from datetime import datetime, time, timezone
+from datetime import date, datetime, time, timezone
 from math import isfinite
 from pathlib import Path
 
@@ -74,9 +74,10 @@ def _created_at(item: dict) -> datetime:
     raise ValueError("record needs created_at, createdAt, or numeric created_utc")
 
 
-def _read_items(path: str | Path) -> tuple[list[dict], int]:
+def _read_items(path: str | Path) -> tuple[list[dict], int, dict[date, datetime]]:
     earliest: dict[str, dict] = {}
     duplicates = 0
+    latest_capture_by_day: dict[date, datetime] = {}
     with Path(path).open(encoding="utf-8") as handle:
         for line, raw in enumerate(handle, start=1):
             if not raw.strip():
@@ -118,12 +119,15 @@ def _read_items(path: str | Path) -> tuple[list[dict], int]:
                           "captured": captured, "text": title + "\n" + body,
                           "subreddit": subreddit.strip().lower(),
                           "removed": item.get("removed", False), "spam": item.get("spam", False)}
+            created_day = created.date()
+            latest_capture_by_day[created_day] = max(
+                captured, latest_capture_by_day.get(created_day, captured))
             if identifier in earliest:
                 duplicates += 1
                 if captured >= earliest[identifier]["captured"]:
                     continue
             earliest[identifier] = normalized
-    return list(earliest.values()), duplicates
+    return list(earliest.values()), duplicates, latest_capture_by_day
 
 
 def convert_reddit_capture(
@@ -133,16 +137,17 @@ def convert_reddit_capture(
 ) -> dict:
     """Count captured posts/comments by symbol and UTC creation day.
 
-    Values become available only after the entire UTC day and the last capture
-    of a contributing item. There is no claim that the capture covers all Reddit
-    posts for that day; metadata reports matched and unmatched records.
+    A daily sample count becomes available only after the UTC day ends and the
+    last capture of any record created that day, including nonmatches and
+    duplicates. There is no claim that the capture covers all Reddit posts;
+    metadata reports matched and unmatched records.
     """
     patterns = _read_mapping(mapping_path)
-    items, duplicates = _read_items(input_path)
+    items, duplicates, latest_capture_by_day = _read_items(input_path)
     if not items:
         raise ValueError("capture contains no records")
-    capture_end = max(item["captured"] for item in items)
-    buckets: dict[tuple[str, datetime], list[datetime]] = defaultdict(list)
+    capture_end = max(latest_capture_by_day.values())
+    buckets: dict[tuple[str, datetime], int] = defaultdict(int)
     unmatched = 0
     excluded = 0
     for item in items:
@@ -156,17 +161,17 @@ def convert_reddit_capture(
             continue
         day_end = datetime.combine(item["created"].date(), time(23, 59, 59), tzinfo=timezone.utc)
         for symbol in matches:
-            buckets[(symbol, day_end)].append(item["captured"])
+            buckets[(symbol, day_end)] += 1
     rows = []
     skipped_incomplete = 0
-    for (symbol, day_end), captures in sorted(buckets.items()):
+    for (symbol, day_end), count in sorted(buckets.items()):
         if day_end > capture_end:
             skipped_incomplete += 1
             continue
-        available = max(day_end, *captures)
+        available = max(day_end, latest_capture_by_day[day_end.date()])
         rows.append({"source": "reddit", "symbol": symbol, "metric": "mention_count",
                      "observed_at": day_end.isoformat(),
-                     "available_at": available.isoformat(), "value": str(len(captures))})
+                     "available_at": available.isoformat(), "value": str(count)})
     if not rows:
         raise ValueError("no completed matched daily buckets in capture")
     output_path = Path(output_path)
@@ -184,6 +189,7 @@ def convert_reddit_capture(
                 "unique_records": len(items), "duplicate_captures": duplicates,
                 "unmatched_records": unmatched, "excluded_removed_or_spam": excluded,
                 "completed_symbol_days": len(rows), "skipped_incomplete_symbol_days": skipped_incomplete,
+                "availability_policy": "UTC day end or last capture of any record created that day, whichever is later",
                 "coverage": "sampled capture; completeness is not established"}
     output_path.with_suffix(".metadata.json").write_text(json.dumps(metadata, indent=2) + "\n",
                                                          encoding="utf-8")
