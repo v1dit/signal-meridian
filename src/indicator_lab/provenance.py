@@ -4,7 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from .io import parse_timestamp
+from .io import load_market, load_observations, parse_timestamp
 
 
 def sha256_file(path: str | Path) -> str:
@@ -58,4 +58,11 @@ def load_manifest(path: str | Path, *, market_path: str | Path,
     basis = _required_text(observations, "availability_basis", "observations")
     if basis not in {"provider_timestamp", "captured_at"}:
         raise ValueError("observations.availability_basis must be provider_timestamp or captured_at")
+    market_retrieved = parse_timestamp(market["retrieved_at"])
+    if any(bar.close_at > market_retrieved for bar in load_market(market_path)):
+        raise ValueError("market.retrieved_at precedes a market close in the CSV")
+    observations_retrieved = parse_timestamp(observations["retrieved_at"])
+    if any(item.available_at > observations_retrieved
+           for item in load_observations(observations_path)):
+        raise ValueError("observations.retrieved_at precedes a value's available_at")
     return manifest

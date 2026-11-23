@@ -100,6 +100,19 @@ class ProvenanceTests(unittest.TestCase):
             load_manifest(self.manifest_path, market_path=self.market,
                           observations_path=self.observations, calendar_path=self.calendar)
 
+    def test_retrieval_cannot_precede_contained_market_or_observation_data(self):
+        self.manifest["market"]["retrieved_at"] = "2026-01-12T23:00:00Z"
+        self.save_manifest()
+        with self.assertRaisesRegex(ValueError, "market.retrieved_at precedes a market close"):
+            load_manifest(self.manifest_path, market_path=self.market,
+                          observations_path=self.observations, calendar_path=self.calendar)
+        self.manifest["market"]["retrieved_at"] = "2026-01-20T00:00:00Z"
+        self.manifest["observations"]["retrieved_at"] = "2026-01-12T23:00:00Z"
+        self.save_manifest()
+        with self.assertRaisesRegex(ValueError, "observations.retrieved_at precedes"):
+            load_manifest(self.manifest_path, market_path=self.market,
+                          observations_path=self.observations, calendar_path=self.calendar)
+
     def test_real_data_cli_records_manifest_in_report(self):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(main([

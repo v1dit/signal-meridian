@@ -109,7 +109,10 @@ to be updated before an imported-data run.
 each value was published, or `captured_at` when values were recorded by your
 own collector. Guessed timestamps are rejected. The manifest records claims
 about provenance; SHA-256 verifies that the source files have not changed
-since those claims were written.
+since those claims were written. `market.retrieved_at` must be no earlier than
+every contained market close, and `observations.retrieved_at` must be no earlier
+than every contained `available_at`. These checks catch impossible manifest
+chronology; they do not authenticate the stated retrieval or release times.
 
 ## Return ledger
 

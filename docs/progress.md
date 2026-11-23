@@ -9,7 +9,8 @@
 - JSON, CSV, and offline HTML reports.
 - Unit and end-to-end tests run with Python 3.14.
 - Imported-data provenance manifest with SHA-256 binding, price-basis and
-  availability-basis checks, plus CLI/report integration.
+  availability-basis checks, retrieval-time chronology, and CLI/report
+  integration.
 - Google Trends Explore CSV importer that records the actual capture time,
   skips incomplete periods, rejects censored values, and preserves hashes.
 - Offline Reddit JSONL importer for explicit company aliases and sampled daily
