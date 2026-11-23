@@ -11,7 +11,7 @@ from pathlib import Path
 from indicator_lab.backtest import run_backtest
 from indicator_lab.cli import main
 from indicator_lab.io import load_market, load_observations
-from indicator_lab.metrics import summarize
+from indicator_lab.metrics import series_metrics, summarize
 from indicator_lab.models import MarketBar, Observation, Signal
 from indicator_lab.provenance import sha256_file
 from indicator_lab.report import write_report
@@ -103,6 +103,14 @@ class SignalTests(unittest.TestCase):
 
 
 class BacktestTests(unittest.TestCase):
+    def test_rejects_costs_that_make_an_unfunded_return(self):
+        bars = [bar(day, 100) for day in range(3)]
+        signal = Signal("ABC", bars[0].close_at, "trends", "interest",
+                        bars[0].close_at, bars[0].close_at, 50, 2.0)
+        with self.assertRaisesRegex(ValueError, "net return cannot fall below -100%"):
+            run_backtest(bars, [signal], symbol="ABC",
+                         test_start=date(2026, 1, 6), cost_bps=12_000)
+
     def test_trade_uses_next_close_and_next_return(self):
         bars = [bar(0, 100), bar(1, 110), bar(2, 121), bar(3, 100)]
         item = observation(0, 80)
@@ -215,6 +223,16 @@ class BacktestTests(unittest.TestCase):
         self.assertEqual(summary["train"]["strategy"]["periods"], 1)
         self.assertEqual(summary["test"]["strategy"]["periods"], 1)
         self.assertEqual(summary["test"]["strategy"]["total_return"], 0)
+
+    def test_metrics_reject_nonfinite_or_below_total_loss_returns(self):
+        self.assertEqual(series_metrics([-1.0])["total_return"], -1.0)
+        for returns in ([-1.01], [float("nan")], [float("inf")]):
+            with self.subTest(returns=returns), self.assertRaisesRegex(
+                ValueError, "returns must be finite and cannot fall below -100%"
+            ):
+                series_metrics(returns)
+        with self.assertRaisesRegex(ValueError, "annualized return must remain finite"):
+            series_metrics([1_000_000.0])
 
 
 class EndToEndTests(unittest.TestCase):

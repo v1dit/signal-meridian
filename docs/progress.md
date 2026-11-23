@@ -5,6 +5,8 @@
 - Strict market and alternative-data CSV schemas with explicit UTC availability times.
 - Historical-only search or mention spike scores for one symbol and one metric.
 - Next-close execution, next-period returns, position-change costs, and train/test metrics.
+- Finite-return and capital-loss guards prevent the unlevered model from
+  reporting compounded returns after a period below −100%.
 - Deterministic synthetic Google Trends and Reddit fixtures.
 - JSON, CSV, and offline HTML reports.
 - Unit and end-to-end tests run with Python 3.14.

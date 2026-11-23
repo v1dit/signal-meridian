@@ -134,6 +134,9 @@ A real zero score has populated source timestamps and can open a position at
 a zero threshold. The writer checks the source times, threshold decision,
 position-change cost, and gross and net return against the same executable
 benchmark interval before saving a report.
+Returns below −100% are rejected because the long-or-cash, unlevered equity
+model cannot fund such a loss or continue compounding from negative capital.
+
 Each row also records `execution_close` and `period_end_close`, the adjusted
 market prices at the two closes that bound its return. The benchmark return
 must equal `period_end_close / execution_close - 1`, and a period's ending

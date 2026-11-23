@@ -10,21 +10,36 @@ def series_metrics(returns: list[float]) -> dict[str, float | int | None]:
     if not returns:
         return {"periods": 0, "total_return": None, "annualized_return": None,
                 "annualized_volatility": None, "sharpe": None, "max_drawdown": None}
+    if any(not isfinite(value) or value < -1.0 for value in returns):
+        raise ValueError("returns must be finite and cannot fall below -100%")
     equity = 1.0
     peak = 1.0
     max_drawdown = 0.0
     for value in returns:
         equity *= 1.0 + value
+        if not isfinite(equity):
+            raise ValueError("compounded equity must remain finite")
         peak = max(peak, equity)
         max_drawdown = min(max_drawdown, equity / peak - 1.0)
-    volatility = pstdev(returns) * sqrt(252) if len(returns) > 1 else 0.0
-    annualized = equity ** (252 / len(returns)) - 1 if equity > 0 else -1.0
+    deviation = pstdev(returns) if len(returns) > 1 else 0.0
+    volatility = deviation * sqrt(252)
+    if not isfinite(volatility):
+        raise ValueError("annualized volatility must remain finite")
+    try:
+        annualized = equity ** (252 / len(returns)) - 1 if equity > 0 else -1.0
+    except OverflowError as exc:
+        raise ValueError("annualized return must remain finite") from exc
+    if not isfinite(annualized):
+        raise ValueError("annualized return must remain finite")
+    sharpe = mean(returns) / deviation * sqrt(252) if deviation else None
+    if sharpe is not None and not isfinite(sharpe):
+        raise ValueError("Sharpe ratio must remain finite")
     return {
         "periods": len(returns),
         "total_return": equity - 1.0,
         "annualized_return": annualized,
         "annualized_volatility": volatility,
-        "sharpe": mean(returns) / pstdev(returns) * sqrt(252) if volatility else None,
+        "sharpe": sharpe,
         "max_drawdown": max_drawdown,
     }
 

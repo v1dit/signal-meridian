@@ -55,6 +55,9 @@ def run_backtest(
                         else execution.close_at.date())
         market_return = end.close / execution.close - 1.0
         cost = abs(position - previous_position) * cost_bps / 10_000.0
+        net_return = position * market_return - cost
+        if not isfinite(market_return) or net_return < -1.0:
+            raise ValueError("market return must be finite and net return cannot fall below -100%")
         rows.append(BacktestRow(
             symbol=symbol,
             decision_at=decision.close_at,
@@ -71,7 +74,7 @@ def run_backtest(
             position=position,
             gross_return=position * market_return,
             trading_cost=cost,
-            net_return=position * market_return - cost,
+            net_return=net_return,
             benchmark_return=market_return,
             split="test" if session_date >= test_start else "train",
         ))
