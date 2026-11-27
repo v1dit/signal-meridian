@@ -12,7 +12,7 @@ the same manifest and exchange calendar as `run` but does not require a
 backtestable signal:
 
 ```sh
-PYTHONPATH=src python3 -m indicator_lab.cli coverage \
+PYTHONPATH=src python3 -m signal_meridian.cli coverage \
   --market data/raw/market.csv --observations data/raw/observations.csv \
   --calendar data/raw/calendar.csv --manifest data/raw/manifest.json \
   --symbol AAPL --source trends --metric search_interest \
@@ -22,14 +22,14 @@ PYTHONPATH=src python3 -m indicator_lab.cli coverage \
 Check a saved coverage-only report without the original source files:
 
 ```sh
-PYTHONPATH=src python3 -m indicator_lab.cli coverage-verify \
+PYTHONPATH=src python3 -m signal_meridian.cli coverage-verify \
   --report reports/generated/coverage
 ```
 
 If the four imported inputs are still available, replay the diagnostic:
 
 ```sh
-PYTHONPATH=src python3 -m indicator_lab.cli coverage-verify \
+PYTHONPATH=src python3 -m signal_meridian.cli coverage-verify \
   --report reports/generated/coverage \
   --market data/raw/market.csv --observations data/raw/observations.csv \
   --calendar data/raw/calendar.csv --manifest data/raw/manifest.json

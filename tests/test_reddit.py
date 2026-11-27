@@ -5,9 +5,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from indicator_lab.cli import main
-from indicator_lab.io import load_observations
-from indicator_lab.reddit import convert_reddit_capture
+from signal_meridian.cli import main
+from signal_meridian.io import load_observations
+from signal_meridian.reddit import convert_reddit_capture
 
 
 class RedditImportTests(unittest.TestCase):

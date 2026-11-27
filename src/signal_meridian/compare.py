@@ -631,7 +631,7 @@ def verify_report(
             rows, signals, lag_sessions=lag, threshold=config["threshold"],
             cost_bps=config["cost_bps"],
         ) if lag is not None else None)
-        with tempfile.TemporaryDirectory(prefix="indicator-lab-report-verify-") as temporary:
+        with tempfile.TemporaryDirectory(prefix="signal-meridian-report-verify-") as temporary:
             regenerated = write_report(
                 rows, temporary, source=config["source"], metric=config["metric"],
                 test_start=test_start, threshold=config["threshold"],
@@ -906,7 +906,7 @@ def compare_reports(us_directory: str | Path, india_directory: str | Path,
         "Neither source report recorded a price-momentum ledger."
     )
     html_path.write_text(f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Indicator Lab · Market comparison</title><style>
+<title>Signal Meridian · Market comparison</title><style>
 :root {{ --paper:#f6f3ea;--ink:#172624;--muted:#63716b;--line:#bec9bf;--red:#d44b32;--green:#0d746a }}
 * {{box-sizing:border-box}} body {{margin:0;background:var(--paper);color:var(--ink);font-family:Georgia,'Times New Roman',serif}}
 main {{max-width:1200px;margin:auto;padding:32px 42px 80px}} header {{display:flex;justify-content:space-between;gap:24px;border-bottom:2px solid var(--ink);padding-bottom:16px}}
@@ -925,7 +925,7 @@ h1 {{font-size:clamp(54px,8vw,102px);line-height:.89;letter-spacing:-.07em;font-
 .activity {{padding:48px 0 30px;border-bottom:2px solid var(--ink)}} .activity h2 {{font-size:34px;font-weight:500;margin:8px 0 20px}} .activity-table {{overflow-x:auto}} .activity table {{width:100%;border-collapse:collapse;font:12px ui-monospace,SFMono-Regular,monospace;min-width:760px}} .activity th,.activity td {{text-align:left;border-top:1px solid var(--line);padding:12px 10px}} .activity th {{color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.07em}} .activity p {{font-size:13px;line-height:1.5;color:#40504b;max-width:850px}}
 .notes p {{font-size:16px;line-height:1.5;color:#40504b;margin:0}} .control-note {{font-size:14px;line-height:1.6;color:#40504b;border-bottom:1px solid var(--line);padding:20px 0;margin:0}} footer {{display:flex;justify-content:space-between;gap:20px;margin-top:20px;color:var(--muted);font-size:11px;text-transform:uppercase}}
 @media(max-width:760px) {{main {{padding:22px}} .intro,.markets,.notes {{grid-template-columns:1fr;gap:25px}} .intro {{padding:48px 0}} .market {{padding:26px}} .market h2 {{font-size:55px}} footer {{flex-direction:column}}}}
-</style></head><body><main><header><div class="brand">INDICATOR<em> / </em>LAB</div><div class="stamp">MARKET COMPARISON 001<br>{escape(warning)}</div></header>
+</style></head><body><main><header><div class="brand">SIGNAL<em> / </em>MERIDIAN</div><div class="stamp">MARKET COMPARISON 001<br>{escape(warning)}</div></header>
 <section class="intro"><div><div class="eyebrow">Out-of-sample / cross-market review</div><h1>One rule.<br>Two markets.</h1></div>
 <p>Shared window: {start} to {end}. The signal definition and costs match; each market uses its own exchange sessions and local-currency benchmark.</p></section>
 <section class="markets">{''.join(cards)}</section>
@@ -934,7 +934,7 @@ h1 {{font-size:clamp(54px,8vw,102px);line-height:.89;letter-spacing:-.07em;font-
 <p class="control-note">{control_note}</p>
 <section class="notes"><div><div class="eyebrow">01 / What is comparable</div><h2>A fixed research rule.</h2><p>Source, metric, signal policy, history, stale-data limit, threshold, cost, and test start match across the two reports. Each strategy period's source times, position, cost, and return are checked before results are recomputed on complete test intervals inside the shared date window.</p></div>
 <div><div class="eyebrow">02 / What remains open</div><h2>Different market clocks.</h2><p>Session counts can differ. Returns remain in USD and INR, without FX conversion or same-day pairing. Shown source coverage uses the selected return intervals only; representativeness, company mapping, adjusted prices, and survivorship require separate review. Matching settings alone do not prove transferability.</p></div></section>
-<footer><span>Indicator Lab · research comparison</span><span>Source hashes and full metrics: comparison.json</span></footer></main></body></html>""", encoding="utf-8")
+<footer><span>Signal Meridian · research comparison</span><span>Source hashes and full metrics: comparison.json</span></footer></main></body></html>""", encoding="utf-8")
     comparison["dashboard_sha256"] = sha256_file(html_path)
     json_path.write_text(json.dumps(comparison, indent=2) + "\n", encoding="utf-8")
     return json_path, html_path

@@ -5,9 +5,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from indicator_lab.cli import main
-from indicator_lab.compare import verify_report
-from indicator_lab.provenance import sha256_file
+from signal_meridian.cli import main
+from signal_meridian.compare import verify_report
+from signal_meridian.provenance import sha256_file
 
 
 class ReportVerifierTests(unittest.TestCase):

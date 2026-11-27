@@ -8,7 +8,7 @@ lookback, delayed-attention control lag, test start, and execution rule. A
 research report includes a SHA-256 digest of its period ledger.
 
 ```sh
-PYTHONPATH=src python3 -m indicator_lab.cli run \
+PYTHONPATH=src python3 -m signal_meridian.cli run \
   --market data/raw/us-market.csv \
   --observations data/raw/us-observations.csv \
   --calendar data/raw/us-calendar.csv \
@@ -16,7 +16,7 @@ PYTHONPATH=src python3 -m indicator_lab.cli run \
   --symbol AAPL --source trends --metric search_interest \
   --test-start 2025-01-01 --out reports/generated/us
 
-PYTHONPATH=src python3 -m indicator_lab.cli run \
+PYTHONPATH=src python3 -m signal_meridian.cli run \
   --market data/raw/india-market.csv \
   --observations data/raw/india-observations.csv \
   --calendar data/raw/india-calendar.csv \
@@ -24,11 +24,11 @@ PYTHONPATH=src python3 -m indicator_lab.cli run \
   --symbol YOUR_INDIAN_SYMBOL --source trends --metric search_interest \
   --test-start 2025-01-01 --out reports/generated/india
 
-PYTHONPATH=src python3 -m indicator_lab.cli compare \
+PYTHONPATH=src python3 -m signal_meridian.cli compare \
   --us reports/generated/us --india reports/generated/india \
   --out reports/generated/us-india
 
-PYTHONPATH=src python3 -m indicator_lab.cli compare-verify \
+PYTHONPATH=src python3 -m signal_meridian.cli compare-verify \
   --report reports/generated/us-india \
   --us reports/generated/us --india reports/generated/india
 ```

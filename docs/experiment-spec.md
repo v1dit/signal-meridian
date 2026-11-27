@@ -8,7 +8,7 @@ independent record. The local `created_at` field and SHA-256 digest alone
 cannot prove when anyone first looked at the data.
 
 ```sh
-PYTHONPATH=src python3 -m indicator_lab.cli spec-create \
+PYTHONPATH=src python3 -m signal_meridian.cli spec-create \
   --market data/raw/market.csv --observations data/raw/observations.csv \
   --calendar data/raw/calendar.csv --manifest data/raw/manifest.json \
   --symbol AAPL --source trends --metric search_interest \
@@ -32,7 +32,7 @@ research plan before another test evaluation.
 Use the same values and the saved spec when running the imported analysis:
 
 ```sh
-PYTHONPATH=src python3 -m indicator_lab.cli run \
+PYTHONPATH=src python3 -m signal_meridian.cli run \
   --market data/raw/market.csv --observations data/raw/observations.csv \
   --calendar data/raw/calendar.csv --manifest data/raw/manifest.json \
   --symbol AAPL --source trends --metric search_interest \
@@ -54,7 +54,7 @@ For a sensitivity study, use `sensitivity-spec-create` to record the complete
 grid and test split before viewing any grid results:
 
 ```sh
-PYTHONPATH=src python3 -m indicator_lab.cli sensitivity-spec-create \
+PYTHONPATH=src python3 -m signal_meridian.cli sensitivity-spec-create \
   --market data/raw/market.csv --observations data/raw/observations.csv \
   --calendar data/raw/calendar.csv --manifest data/raw/manifest.json \
   --symbol AAPL --source trends --metric search_interest \
@@ -75,7 +75,7 @@ For a walk-forward study, record the complete threshold grid and fold plan
 before reviewing any test folds:
 
 ```sh
-PYTHONPATH=src python3 -m indicator_lab.cli walk-forward-spec-create \
+PYTHONPATH=src python3 -m signal_meridian.cli walk-forward-spec-create \
   --market data/raw/market.csv --observations data/raw/observations.csv \
   --calendar data/raw/calendar.csv --manifest data/raw/manifest.json \
   --symbol AAPL --source trends --metric search_interest \

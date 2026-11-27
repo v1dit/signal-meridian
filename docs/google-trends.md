@@ -8,7 +8,7 @@ CSV column layout, so the importer rejects unrecognized layouts rather than
 guessing.
 
 ```sh
-PYTHONPATH=src python3 -m indicator_lab.cli trends-import \
+PYTHONPATH=src python3 -m signal_meridian.cli trends-import \
   --input data/raw/multiTimeline.csv \
   --out data/processed/trends_aapl.csv \
   --symbol AAPL \

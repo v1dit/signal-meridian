@@ -7,11 +7,11 @@ import unittest
 from datetime import date
 from pathlib import Path
 
-from indicator_lab.cli import main
-from indicator_lab.demo import write_demo_data
-from indicator_lab.io import load_market, load_observations
-from indicator_lab.provenance import sha256_file
-from indicator_lab.sensitivity import run_sensitivity, verify_sensitivity, write_sensitivity
+from signal_meridian.cli import main
+from signal_meridian.demo import write_demo_data
+from signal_meridian.io import load_market, load_observations
+from signal_meridian.provenance import sha256_file
+from signal_meridian.sensitivity import run_sensitivity, verify_sensitivity, write_sensitivity
 
 
 class SensitivityTests(unittest.TestCase):

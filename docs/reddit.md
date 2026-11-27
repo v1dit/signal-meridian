@@ -49,7 +49,7 @@ companies are rejected.
 ```
 
 ```sh
-PYTHONPATH=src python3 -m indicator_lab.cli reddit-import \
+PYTHONPATH=src python3 -m signal_meridian.cli reddit-import \
   --input data/raw/reddit-capture.jsonl \
   --mapping data/raw/companies.json \
   --out data/processed/reddit-mentions.csv

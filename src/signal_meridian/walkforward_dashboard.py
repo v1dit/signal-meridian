@@ -131,7 +131,7 @@ def write_walk_forward_dashboard(result: dict, payload: dict, path: str | Path) 
         )
     html = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Indicator Lab · Walk-forward evaluation</title>
+<title>Signal Meridian · Walk-forward evaluation</title>
 <style>
 :root {{ --paper:#f3f0e8; --ink:#18342e; --muted:#5d7268; --line:#bbc9bd; --orange:#c35431; --teal:#08746d; --dark:#102b27; }}
 * {{ box-sizing:border-box }} html {{ scroll-behavior:smooth }} body {{ margin:0;background:var(--paper);color:var(--ink);font-family:Georgia,'Times New Roman',serif }}
@@ -151,7 +151,7 @@ footer {{ border-top:2px solid var(--ink);display:flex;justify-content:space-bet
 @media(max-width:850px) {{ main {{ padding:22px }} .hero {{ grid-template-columns:1fr;gap:28px;padding:52px 0 38px }} .kpis {{ grid-template-columns:repeat(2,1fr) }} .kpi:nth-child(2) {{ border-right:0;margin-right:0 }} .fold-timing,.fold-returns {{ grid-template-columns:1fr 1fr }} .source-grid {{ grid-template-columns:1fr }} }}
 @media(max-width:580px) {{ header,nav,.banner,.section-head,.chart-top,.chart-caption,.fold-title,footer {{ flex-direction:column;align-items:start }} nav {{ gap:12px }} .banner {{ align-items:start }} .kpi {{ margin-right:10px;padding-right:10px }} .fold {{ grid-template-columns:1fr }} .fold-rail {{ display:flex;align-items:baseline;gap:12px;border-right:0;border-bottom:1px solid var(--line);padding-bottom:12px }} .fold-rail strong {{ display:inline-block;font-size:40px;margin:0 }} .fold-body {{ padding-left:0 }} .fold-timing,.fold-returns,.method-band {{ grid-template-columns:1fr }} .chart-panel {{ padding:18px 12px }} }}
 </style></head><body><main>
-<header><div class="brand">INDICATOR<em> / </em>LAB</div><nav aria-label="Report sections"><a href="#results">Results</a><a href="#folds">Fold ledger</a><a href="#periods">Intervals</a><a href="#sources">Sources</a></nav></header>
+<header><div class="brand">SIGNAL<em> / </em>MERIDIAN</div><nav aria-label="Report sections"><a href="#results">Results</a><a href="#folds">Fold ledger</a><a href="#periods">Intervals</a><a href="#sources">Sources</a></nav></header>
 <section class="hero"><div><div class="eyebrow">Research note / walk-forward evaluation</div><h1>Rules chosen<br>in sequence.</h1><p class="dek">A fixed set of {_h(config['source'])} {_h(config['metric'])} thresholds for {_h(config['symbol'])}, selected from completed training returns and tested on later market intervals.</p></div><aside class="hero-aside"><div class="tag">The rule of the clock</div><strong>Train first.<br>Trade later.</strong><p>Every fold records when its threshold was chosen and when the last eligible training return ended. Fills occur at the next close.</p></aside></section>
 <div class="banner"><b class="tag">{label}</b><span>{_h(config['symbol'])} · {len(folds)} complete folds · {len(periods)} out-of-sample intervals</span></div>
 <section class="section" id="results"><div class="section-head"><h2>Out-of-sample readout</h2><p>Completed test folds only · costs included</p></div><div class="kpis">
@@ -165,7 +165,7 @@ footer {{ border-top:2px solid var(--ink);display:flex;justify-content:space-bet
 <section class="section" id="folds"><div class="section-head"><h2>Selection ledger</h2><p>All complete folds · timestamps include UTC offset</p></div><div class="folds">{fold_cards}</div><p class="table-note">The training selection score is the chosen candidate's compounded, after-cost training return. It is not an out-of-sample result.</p></section>
 <section class="section" id="periods"><div class="section-head"><h2>Recent test intervals</h2><p>Last {min(len(periods), 16)} of {len(periods)} · full ledger in CSV</p></div><div class="table-scroll"><table><caption class="table-note" style="text-align:left;padding-bottom:12px">Execution and return end times are explicit; returns include the listed position-change cost.</caption><thead><tr><th>Fold</th><th>Executed at</th><th>Return ended at</th><th>Threshold</th><th>Position</th><th>Net return</th><th>Market</th><th>Cost</th></tr></thead><tbody>{recent_rows}</tbody></table></div></section>
 <section class="section" id="sources"><div class="section-head"><h2>Source & audit trail</h2><p>Inputs and plan require independent review</p></div><div class="source-grid"><div class="source-panel"><h3>Data provenance</h3>{provenance_section}</div><div class="audit-panel"><div class="eyebrow">02 / Experiment record</div><p>{spec_note}</p><div class="eyebrow">03 / Exact interval ledger</div><p>Period CSV SHA-256:<br><code>{_h(payload['periods_sha256'])}</code></p><p>Signal policy: <code>{_h(config['signal_policy'])}</code>. Source availability gates each decision; measured period end determines freshness. No result here establishes predictive power or statistical significance.</p></div></div></section>
-<footer><span>Indicator Lab · reproducible local report</span><span>JSON and full period CSV accompany this page.</span></footer>
+<footer><span>Signal Meridian · reproducible local report</span><span>JSON and full period CSV accompany this page.</span></footer>
 </main></body></html>"""
     path = Path(path)
     path.write_text(html, encoding="utf-8")

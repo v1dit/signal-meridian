@@ -1,6 +1,6 @@
-# Indicator Lab
+# Signal Meridian
 
-Indicator Lab is a research workspace for testing whether search interest and online discussion contain useful stock-market signals. The first implementation focuses on a point-in-time, reproducible backtest using local CSV data. It does not claim that any strategy is profitable.
+Signal Meridian is a research workspace for testing whether search interest and online discussion contain useful stock-market signals. The first implementation focuses on a point-in-time, reproducible backtest using local CSV data. It does not claim that any strategy is profitable.
 
 The research workflow is:
 
@@ -25,8 +25,8 @@ python3 -m venv .venv
 Generate a synthetic example and open the report locally:
 
 ```sh
-PYTHONPATH=src python3 -m indicator_lab.cli demo
-PYTHONPATH=src python3 -m indicator_lab.cli report-verify --report reports/generated
+PYTHONPATH=src python3 -m signal_meridian.cli demo
+PYTHONPATH=src python3 -m signal_meridian.cli report-verify --report reports/generated
 open reports/generated/index.html
 ```
 
@@ -44,14 +44,14 @@ directory. Source replay still cannot authenticate the provider's claims.
 Run on your own exports:
 
 ```sh
-PYTHONPATH=src python3 -m indicator_lab.cli run \
+PYTHONPATH=src python3 -m signal_meridian.cli run \
   --market data/raw/market.csv --observations data/raw/observations.csv \
   --calendar data/raw/calendar.csv \
   --manifest data/raw/manifest.json \
   --symbol AAPL --source trends --metric search_interest \
   --test-start 2025-01-01
 
-PYTHONPATH=src python3 -m indicator_lab.cli report-verify \
+PYTHONPATH=src python3 -m signal_meridian.cli report-verify \
   --report reports/generated \
   --market data/raw/market.csv --observations data/raw/observations.csv \
   --calendar data/raw/calendar.csv --manifest data/raw/manifest.json

@@ -3,9 +3,9 @@ import unittest
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from indicator_lab.backtest import run_backtest
-from indicator_lab.calendar import load_calendar, validate_market_calendar
-from indicator_lab.models import MarketBar, Signal
+from signal_meridian.backtest import run_backtest
+from signal_meridian.calendar import load_calendar, validate_market_calendar
+from signal_meridian.models import MarketBar, Signal
 
 
 class CalendarTests(unittest.TestCase):

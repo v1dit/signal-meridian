@@ -7,11 +7,11 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
-from indicator_lab.io import load_observations
-from indicator_lab.cli import main
-from indicator_lab.models import MarketBar
-from indicator_lab.signals import build_spike_signals
-from indicator_lab.trends import convert_trends_export
+from signal_meridian.io import load_observations
+from signal_meridian.cli import main
+from signal_meridian.models import MarketBar
+from signal_meridian.signals import build_spike_signals
+from signal_meridian.trends import convert_trends_export
 
 
 class TrendsImportTests(unittest.TestCase):

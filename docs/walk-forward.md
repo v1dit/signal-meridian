@@ -7,11 +7,11 @@ Only return windows already completed by that close enter the training score.
 The chosen threshold then applies to the next block of executable periods.
 
 ```sh
-PYTHONPATH=src python3 -m indicator_lab.cli walk-forward-demo \
+PYTHONPATH=src python3 -m signal_meridian.cli walk-forward-demo \
   --initial-train-periods 60 --test-periods-per-fold 20 \
   --thresholds 0,0.5,1,1.5,2
 
-PYTHONPATH=src python3 -m indicator_lab.cli walk-forward-verify \
+PYTHONPATH=src python3 -m signal_meridian.cli walk-forward-verify \
   --report reports/generated/walk-forward
 ```
 
@@ -48,7 +48,7 @@ When the original imported inputs are available, pass all four paths to replay
 the full analysis and check the saved folds against the manifest-bound data:
 
 ```sh
-PYTHONPATH=src python3 -m indicator_lab.cli walk-forward-verify \
+PYTHONPATH=src python3 -m signal_meridian.cli walk-forward-verify \
   --report reports/generated/walk-forward \
   --market data/raw/market.csv --observations data/raw/observations.csv \
   --calendar data/raw/calendar.csv --manifest data/raw/manifest.json

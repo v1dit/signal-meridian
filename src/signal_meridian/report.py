@@ -452,7 +452,7 @@ def write_report(
         )
     html_path.write_text(f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Indicator Lab · Research Report</title>
+<title>Signal Meridian · Research Report</title>
 <style>
 :root {{ --paper:#f6f3ea; --ink:#172624; --muted:#6d7771; --line:#c8d0c7; --accent:#d44b32; --green:#0d746a; }}
 * {{ box-sizing:border-box }} body {{ margin:0;background:var(--paper);color:var(--ink);font-family:Georgia,'Times New Roman',serif }}
@@ -485,7 +485,7 @@ table {{ border-collapse:collapse;width:100%;font:13px ui-monospace,SFMono-Regul
 @media(max-width:800px) {{ .shell {{ padding:22px }} .hero,.grid {{ grid-template-columns:1fr;gap:25px }} .hero {{ padding:45px 0 }} .kpis {{ grid-template-columns:repeat(2,1fr) }} .kpi:nth-child(2) {{ border:0 }} .legend {{ flex-direction:column;gap:4px }} }}
 @media(max-width:500px) {{ .kpis {{ grid-template-columns:1fr 1fr }} .kpi {{ margin-right:8px;padding-right:8px }} .kpi b {{ font-size:27px }} .chart-wrap {{ padding:18px 13px }} footer {{ flex-direction:column }} }}
 </style></head><body><div class="shell">
-<header><div class="brand">INDICATOR<span> / </span>LAB</div><div class="stamp">RESEARCH NOTE 001<br>{escape(sample_label)}</div></header>
+<header><div class="brand">SIGNAL<span> / </span>MERIDIAN</div><div class="stamp">RESEARCH NOTE 001<br>{escape(sample_label)}</div></header>
 <section class="hero"><div><div class="eyebrow">Alternative data / signal evaluation</div><h1>Attention<br>under test.</h1>
 <p class="dek">A point-in-time examination of {escape(source)} {escape(metric.replace('_', ' '))} for {escape(rows[0].symbol)}. Results are split before and after {test_start.isoformat()}, with delayed execution and explicit trading costs.</p></div>
 <aside class="issue"><div class="label">Research question</div><strong>Does attention survive the next close?</strong><p>Signal values are observed before a decision; a trade executes at the following close and earns the subsequent close-to-close return.</p></aside></section>
@@ -507,7 +507,7 @@ table {{ border-collapse:collapse;width:100%;font:13px ui-monospace,SFMono-Regul
 <section class="rule" style="margin-top:55px"><div class="section-head"><h2>Performance ledger</h2><div class="eyebrow">252 sessions / year for annualized statistics</div></div><div class="table-scroll"><table><thead><tr><th>Split</th><th>Series</th><th>Periods</th><th>Total return</th><th>Volatility</th><th>Sharpe</th><th>Max drawdown</th></tr></thead><tbody>{''.join(table_rows)}</tbody></table></div>{f'<p class="eyebrow">Price momentum: long when the latest close is at least the close {momentum_lookback} sessions ago, with the same execution lag and costs. It starts in cash on the first report period; period price inputs and returns are in periods.csv.</p>' if momentum_rows is not None else ''}{f'<p class="coverage-note">Delayed attention control: trade a score from {control_lag_sessions} earlier executable decisions, using the same return intervals and costs. It starts in cash and remains cash when that earlier score is missing. This temporal check may still carry a persistent signal and is not a formal null test. Inspect the control columns in periods.csv for source decision and availability times.</p>' if control_rows is not None else ''}</section>
 <section class="rule" style="margin-top:55px"><div class="section-head"><h2>Position activity</h2><div class="eyebrow">Matched executable return periods</div></div><div class="table-scroll"><table><thead><tr><th>Split</th><th>Rule</th><th>Long periods</th><th>Exposure</th><th>Entries</th><th>Exits</th><th>Changes</th><th>Charged cost (bp)</th></tr></thead><tbody>{''.join(activity_rows)}</tbody></table></div><p class="coverage-note">Exposure is the share of return periods held long. Entries and exits count position changes, including the transition from the train period into the test period. Charged cost sums per-period basis-point charges; it is not compounded return drag. Buy and hold is always long and has no charged trading costs in this report.</p></section>
 <section class="rule" style="margin-top:55px"><div class="section-head"><h2>Recent periods</h2><div class="eyebrow">Last 12 executable intervals</div></div><div class="table-scroll"><table><thead><tr><th>Executed</th><th>Split</th><th>Position</th><th>Score</th><th>Net return</th><th>Benchmark</th></tr></thead><tbody>{recent_rows}</tbody></table></div></section>
-<footer><span>Indicator Lab · reproducible local report</span><span>Summary JSON and full period CSV accompany this page.</span></footer></div></body></html>""", encoding="utf-8")
+<footer><span>Signal Meridian · reproducible local report</span><span>Summary JSON and full period CSV accompany this page.</span></footer></div></body></html>""", encoding="utf-8")
     payload["dashboard_sha256"] = sha256_file(html_path)
     json_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     return tuple(path for path in (json_path, csv_path, html_path, coverage_path,

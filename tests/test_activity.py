@@ -1,6 +1,6 @@
 import unittest
 
-from indicator_lab.metrics import position_activity
+from signal_meridian.metrics import position_activity
 
 
 class PositionActivityTests(unittest.TestCase):

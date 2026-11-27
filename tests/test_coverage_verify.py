@@ -6,11 +6,11 @@ import unittest
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from indicator_lab.cli import main
-from indicator_lab.coverage import analyze_coverage, write_coverage_diagnostic
-from indicator_lab.coverage_verify import verify_coverage_diagnostic
-from indicator_lab.models import MarketBar, Observation
-from indicator_lab.provenance import sha256_file
+from signal_meridian.cli import main
+from signal_meridian.coverage import analyze_coverage, write_coverage_diagnostic
+from signal_meridian.coverage_verify import verify_coverage_diagnostic
+from signal_meridian.models import MarketBar, Observation
+from signal_meridian.provenance import sha256_file
 
 
 BASE = datetime(2026, 1, 5, 21, tzinfo=timezone.utc)

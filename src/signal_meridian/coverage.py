@@ -282,7 +282,7 @@ def write_coverage_diagnostic(
     provider = ("Deterministic synthetic inputs" if synthetic else
                 escape(provenance["observations"]["provider"]))
     html_path.write_text(f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Indicator Lab · Source coverage</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Signal Meridian · Source coverage</title>
 <style>
 :root {{ --paper:#f6f3ea;--ink:#172624;--muted:#68756d;--line:#c8d0c7;--accent:#d44b32 }}
 * {{ box-sizing:border-box }} body {{ margin:0;background:var(--paper);color:var(--ink);font-family:Georgia,'Times New Roman',serif }}
@@ -298,13 +298,13 @@ table {{ width:100%;border-collapse:collapse }} th,td {{ text-align:left;padding
 th {{ color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.06em }} th:first-child,td:first-child {{ padding-left:0 }}
 .scroll {{ overflow:auto }} .note {{ max-width:800px;margin:18px 0 0 }} footer {{ border-top:2px solid var(--ink);margin-top:55px;padding-top:18px;color:var(--muted);font-size:11px }}
 @media(max-width:760px) {{ main {{ padding:22px }} .hero {{ grid-template-columns:1fr;gap:25px;padding:50px 0 30px }} header {{ flex-direction:column }} .stamp {{ text-align:left }} }}
-</style></head><body><main><header><div class="brand">INDICATOR<em> / </em>LAB</div><div class="stamp">SOURCE DIAGNOSTIC<br>{label}</div></header>
+</style></head><body><main><header><div class="brand">SIGNAL<em> / </em>MERIDIAN</div><div class="stamp">SOURCE DIAGNOSTIC<br>{label}</div></header>
 <div class="hero"><div><div class="eyebrow">{escape(symbol.upper())} / {escape(source.lower())} / {escape(metric.lower())}</div><h1>{headline}.</h1></div>
 <p>Every executable decision is classified using only source values available by that close. No strategy or return was backtested in this report.</p></div>
 <section class="rule"><h2>Signal coverage</h2><div class="scroll"><table><thead><tr><th>Split</th><th>Decisions</th><th>Usable</th><th>Usable share</th><th>Warm-up</th><th>Stale</th><th>No observation</th></tr></thead><tbody>{''.join(tables)}</tbody></table></div>
 <p class="note">Source: {provider}. History: {history} prior observations; freshness limit: {max_age_days} days. The split begins with the execution session on {test_start.isoformat()}. An absent row in the supplied capture does not establish zero platform activity.</p></section>
 <section class="rule"><h2>Recent decisions</h2><div class="scroll"><table><thead><tr><th>Execution session</th><th>Split</th><th>Status</th><th>Available rows</th><th>Latest available at</th></tr></thead><tbody>{recent}</tbody></table></div></section>
-<footer>Indicator Lab · full decision ledger and source hashes accompany this page.</footer></main></body></html>""", encoding="utf-8")
+<footer>Signal Meridian · full decision ledger and source hashes accompany this page.</footer></main></body></html>""", encoding="utf-8")
     payload["dashboard_sha256"] = sha256_file(html_path)
     json_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     return tuple(path for path in (json_path, csv_path, html_path, trace_path)

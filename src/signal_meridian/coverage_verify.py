@@ -121,7 +121,7 @@ def verify_coverage_diagnostic(
             history=config["history"], max_age_days=config["max_age_days"],
             test_start=test_start, session_dates=session_dates,
         )
-        with tempfile.TemporaryDirectory(prefix="indicator-lab-coverage-verify-") as temporary:
+        with tempfile.TemporaryDirectory(prefix="signal-meridian-coverage-verify-") as temporary:
             regenerated = write_coverage_diagnostic(
                 result, temporary, symbol=config["symbol"], source=config["source"],
                 metric=config["metric"], history=config["history"],

@@ -7,14 +7,14 @@ import unittest
 from datetime import date
 from pathlib import Path
 
-from indicator_lab.cli import main
-from indicator_lab.compare import verify_report
-from indicator_lab.coverage_verify import verify_coverage_diagnostic
-from indicator_lab.io import parse_timestamp
-from indicator_lab.protocol import create_run_spec, run_settings, verify_run_spec
-from indicator_lab.provenance import load_manifest, sha256_file
-from indicator_lab.sensitivity import verify_sensitivity
-from indicator_lab.walkforward import verify_walk_forward
+from signal_meridian.cli import main
+from signal_meridian.compare import verify_report
+from signal_meridian.coverage_verify import verify_coverage_diagnostic
+from signal_meridian.io import parse_timestamp
+from signal_meridian.protocol import create_run_spec, run_settings, verify_run_spec
+from signal_meridian.provenance import load_manifest, sha256_file
+from signal_meridian.sensitivity import verify_sensitivity
+from signal_meridian.walkforward import verify_walk_forward
 
 
 class ProvenanceTests(unittest.TestCase):

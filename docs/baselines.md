@@ -18,7 +18,7 @@ test splits:
 Set the momentum lookback and attention lag before viewing the test period:
 
 ```sh
-PYTHONPATH=src python3 -m indicator_lab.cli demo \
+PYTHONPATH=src python3 -m signal_meridian.cli demo \
   --momentum-lookback 5 --control-lag-sessions 5
 ```
 

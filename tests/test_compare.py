@@ -7,13 +7,13 @@ import unittest
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 
-from indicator_lab.backtest import run_backtest
-from indicator_lab.cli import main
-from indicator_lab.compare import compare_reports, verify_comparison
-from indicator_lab.controls import delayed_attention_control
-from indicator_lab.models import BacktestRow, MarketBar, Signal
-from indicator_lab.provenance import sha256_file
-from indicator_lab.report import write_report
+from signal_meridian.backtest import run_backtest
+from signal_meridian.cli import main
+from signal_meridian.compare import compare_reports, verify_comparison
+from signal_meridian.controls import delayed_attention_control
+from signal_meridian.models import BacktestRow, MarketBar, Signal
+from signal_meridian.provenance import sha256_file
+from signal_meridian.report import write_report
 
 
 def make_rows(symbol: str, start_day: int, returns: list[float],

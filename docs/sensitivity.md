@@ -17,11 +17,11 @@ grid and input hashes before running `sensitivity --spec`.
 For a pipeline check with deterministic synthetic data:
 
 ```sh
-PYTHONPATH=src python3 -m indicator_lab.cli sensitivity-demo \
+PYTHONPATH=src python3 -m signal_meridian.cli sensitivity-demo \
   --histories 10,20,30 --thresholds 0,0.5,1,1.5,2 \
   --costs-bps 0,10,25 --test-start 2024-07-01
 
-PYTHONPATH=src python3 -m indicator_lab.cli sensitivity-verify \
+PYTHONPATH=src python3 -m signal_meridian.cli sensitivity-verify \
   --report reports/generated/sensitivity
 ```
 
@@ -32,7 +32,7 @@ declaration, observation availability basis, and session calendar before
 evaluation. Example:
 
 ```sh
-PYTHONPATH=src python3 -m indicator_lab.cli sensitivity \
+PYTHONPATH=src python3 -m signal_meridian.cli sensitivity \
   --market data/raw/market.csv --observations data/raw/observations.csv \
   --calendar data/raw/calendar.csv --manifest data/raw/manifest.json \
   --symbol AAPL --source trends --metric search_interest \
@@ -62,7 +62,7 @@ When the original imported inputs are available, pass all four files to replay
 the full grid from the manifest-bound data:
 
 ```sh
-PYTHONPATH=src python3 -m indicator_lab.cli sensitivity-verify \
+PYTHONPATH=src python3 -m signal_meridian.cli sensitivity-verify \
   --report reports/generated/sensitivity \
   --market data/raw/market.csv --observations data/raw/observations.csv \
   --calendar data/raw/calendar.csv --manifest data/raw/manifest.json

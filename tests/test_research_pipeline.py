@@ -8,14 +8,14 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from indicator_lab.backtest import run_backtest
-from indicator_lab.cli import main
-from indicator_lab.io import load_market, load_observations
-from indicator_lab.metrics import series_metrics, summarize
-from indicator_lab.models import MarketBar, Observation, Signal
-from indicator_lab.provenance import sha256_file
-from indicator_lab.report import write_report
-from indicator_lab.signals import build_spike_signals
+from signal_meridian.backtest import run_backtest
+from signal_meridian.cli import main
+from signal_meridian.io import load_market, load_observations
+from signal_meridian.metrics import series_metrics, summarize
+from signal_meridian.models import MarketBar, Observation, Signal
+from signal_meridian.provenance import sha256_file
+from signal_meridian.report import write_report
+from signal_meridian.signals import build_spike_signals
 
 
 BASE = datetime(2026, 1, 5, 21, tzinfo=timezone.utc)

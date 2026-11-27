@@ -3,10 +3,10 @@ import tempfile
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from indicator_lab.backtest import run_backtest
-from indicator_lab.controls import delayed_attention_control
-from indicator_lab.models import MarketBar, Signal
-from indicator_lab.report import write_report
+from signal_meridian.backtest import run_backtest
+from signal_meridian.controls import delayed_attention_control
+from signal_meridian.models import MarketBar, Signal
+from signal_meridian.report import write_report
 
 
 BASE = datetime(2026, 1, 1, 21, tzinfo=timezone.utc)

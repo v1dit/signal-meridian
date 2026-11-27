@@ -5,12 +5,12 @@ import tempfile
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from indicator_lab.backtest import run_backtest
-from indicator_lab.baselines import (aligned_momentum_ledger, aligned_momentum_returns,
+from signal_meridian.backtest import run_backtest
+from signal_meridian.baselines import (aligned_momentum_ledger, aligned_momentum_returns,
                                      price_momentum_signals)
-from indicator_lab.models import MarketBar, Signal
-from indicator_lab.provenance import sha256_file
-from indicator_lab.report import write_report
+from signal_meridian.models import MarketBar, Signal
+from signal_meridian.provenance import sha256_file
+from signal_meridian.report import write_report
 
 
 BASE = datetime(2026, 1, 5, 21, tzinfo=timezone.utc)

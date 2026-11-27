@@ -7,10 +7,10 @@ import unittest
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from indicator_lab.cli import main
-from indicator_lab.models import MarketBar, Signal
-from indicator_lab.provenance import sha256_file
-from indicator_lab.walkforward import run_walk_forward, verify_walk_forward
+from signal_meridian.cli import main
+from signal_meridian.models import MarketBar, Signal
+from signal_meridian.provenance import sha256_file
+from signal_meridian.walkforward import run_walk_forward, verify_walk_forward
 
 
 BASE = datetime(2026, 1, 1, 21, tzinfo=timezone.utc)

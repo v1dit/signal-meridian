@@ -110,7 +110,7 @@ def _add_coverage_options(parser: argparse.ArgumentParser) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="indicator-lab", description="Point-in-time signal research")
+    parser = argparse.ArgumentParser(prog="signal-meridian", description="Point-in-time signal research")
     commands = parser.add_subparsers(dest="command", required=True)
     demo = commands.add_parser("demo", help="generate synthetic data and run an example")
     demo.add_argument("--data-dir", type=Path, default=Path("data/processed/demo"))

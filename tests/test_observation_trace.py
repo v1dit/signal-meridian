@@ -7,19 +7,19 @@ import unittest
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from indicator_lab.backtest import run_backtest
-from indicator_lab.cli import main
-from indicator_lab.compare import compare_reports
-from indicator_lab.coverage import analyze_coverage
-from indicator_lab.models import MarketBar, Observation
-from indicator_lab.observation_trace import (audit_coverage_against_trace,
+from signal_meridian.backtest import run_backtest
+from signal_meridian.cli import main
+from signal_meridian.compare import compare_reports
+from signal_meridian.coverage import analyze_coverage
+from signal_meridian.models import MarketBar, Observation
+from signal_meridian.observation_trace import (audit_coverage_against_trace,
                                              audit_signals_against_trace,
                                              load_observation_trace,
                                              select_observation_trace,
                                              write_observation_trace)
-from indicator_lab.provenance import sha256_file
-from indicator_lab.report import write_report
-from indicator_lab.signals import build_spike_signals
+from signal_meridian.provenance import sha256_file
+from signal_meridian.report import write_report
+from signal_meridian.signals import build_spike_signals
 
 BASE = datetime(2026, 1, 5, 21, tzinfo=timezone.utc)
 
