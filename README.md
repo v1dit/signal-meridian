@@ -2,6 +2,10 @@
 
 Signal Meridian is a research workspace for testing whether search interest and online discussion contain useful stock-market signals. The first implementation focuses on a point-in-time, reproducible backtest using local CSV data. It does not claim that any strategy is profitable.
 
+**Status:** This is a research prototype. Demo outputs use synthetic data and
+are not evidence of market predictability. Live data collection, AWS deployment,
+and Vibe-Trading integration remain future work.
+
 The research workflow is:
 
 1. Collect Google Trends, Reddit, and market data with recorded source and availability times.
@@ -121,4 +125,8 @@ See [the research plan](docs/research-plan.md) for methodology and upcoming work
 
 Use the [research report template](docs/research-report-template.md) to write up
 an imported-data study without treating synthetic examples as market evidence.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
 
